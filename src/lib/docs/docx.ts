@@ -15,12 +15,16 @@ export async function renderDocx(m: DocModel): Promise<Blob> {
   const border = { style: D.BorderStyle.SINGLE, size: 4, color: '000000' }
   const borders = { top: border, bottom: border, left: border, right: border }
 
-  const mkRows = (rows: DCell[][], header: boolean) => {
+  const fs = m.fontSize ?? 9
+  const VH = m.verticalHeaderHeight ?? 0
+  const mkRows = (rows: DCell[][], header: boolean, info = false) => {
     const placed = placeCells(rows, widths.length)
     return rows.map((_, ri) =>
       new D.TableRow({
         tableHeader: header,
         cantSplit: true,
+        // Рядок заголовка з вертикальним текстом: перший рядок невисокий, другий добирає висоту.
+        height: header && VH && ri < 2 ? { value: Math.round((ri === 0 ? 14 : VH - 14) * 20), rule: D.HeightRule.ATLEAST } : undefined,
         children: placed.filter((p) => p.row === ri).map((p) => {
           const w = widths.slice(p.col, p.col + p.colSpan).reduce((a, b) => a + b, 0)
           return new D.TableCell({
@@ -28,13 +32,16 @@ export async function renderDocx(m: DocModel): Promise<Blob> {
             rowSpan: p.rowSpan > 1 ? p.rowSpan : undefined,
             width: { size: w, type: D.WidthType.DXA },
             borders,
+            textDirection: p.cell.vertical ? D.TextDirection.BOTTOM_TO_TOP_LEFT_TO_RIGHT : undefined,
             verticalAlign: D.VerticalAlign.CENTER,
             margins: { top: 20, bottom: 20, left: 60, right: 60 },
             children: [new D.Paragraph({
-              alignment: jc(header ? 'center' : (p.cell.align ?? m.bodyAlign[p.col])),
+              alignment: jc(header || info ? 'center' : (p.cell.align ?? m.bodyAlign[p.col])),
               // Одинарний інтервал без відступів: заголовок не «розтягується» на всю висоту клітинки.
               spacing: { before: 0, after: 0, line: 210, lineRule: D.LineRuleType.EXACT },
-              children: [run(p.cell.text, 9, header ? p.cell.bold !== false : !!p.cell.bold)],
+              // Перший рядок групи з об'єднаними клітинками (напр. «л» над «кг») не відривається від наступного при розриві сторінки.
+              keepNext: !header && !info && rows.length > ri + 1 && placed.some((q) => q.row === ri && q.rowSpan > 1),
+              children: [run(p.cell.text, fs, info ? ri === 0 : header ? p.cell.bold !== false : !!p.cell.bold)],
             })],
           })
         }),
@@ -45,6 +52,7 @@ export async function renderDocx(m: DocModel): Promise<Blob> {
   const children: (InstanceType<typeof D.Paragraph> | InstanceType<typeof D.Table>)[] = [
     ...m.before.map((l) => para(l.text, { align: l.align, bold: l.bold, size: l.size, after: 80 })),
     para('', { after: 60 }),
+    ...(m.infoRows?.length ? [new D.Table({ columnWidths: widths, width: { size: W, type: D.WidthType.DXA }, rows: mkRows(m.infoRows, false, true) }), para('', { after: 60 })] : []),
     new D.Table({ columnWidths: widths, width: { size: W, type: D.WidthType.DXA }, rows: [...mkRows(m.header, true), ...mkRows(m.body, false)] }),
     para('', { after: 120 }),
     ...m.after.map((l) => para(l.text, { align: l.align, bold: l.bold, size: l.size })),
@@ -53,14 +61,17 @@ export async function renderDocx(m: DocModel): Promise<Blob> {
   for (const s of m.signatures) {
     if (s.heading) children.push(para(s.heading, { bold: true }))
     const nb = { style: D.BorderStyle.NONE, size: 0, color: 'FFFFFF' }
-    const nob = { top: nb, bottom: nb, left: nb, right: nb }
+    // З підписом під лінією: нижня межа рядка підписанта (як у зразку), інакше без меж.
+    const ul = { style: D.BorderStyle.SINGLE, size: 4, color: '000000' }
+    const nob = { top: nb, bottom: m.signCaption ? ul : nb, left: nb, right: nb }
     const cw = [Math.round(W * 0.55), Math.round(W * 0.23), Math.round(W * 0.22)]
     children.push(new D.Table({
       columnWidths: cw, width: { size: W, type: D.WidthType.DXA },
       rows: [new D.TableRow({ cantSplit: true, children: [s.title, s.rank, s.name].map((t, i) =>
         new D.TableCell({ width: { size: cw[i], type: D.WidthType.DXA }, borders: nob, children: [para(t, { align: i === 2 ? 'right' : 'left' })] })) })],
     }))
-    children.push(para('', { after: 80 }))
+    if (m.signCaption) children.push(para(m.signCaption, { align: 'right', size: 7, after: 80 }))
+    else children.push(para('', { after: 80 }))
   }
 
   const doc = new D.Document({

@@ -33,7 +33,9 @@ const ODO: Record<number, [number, number]> = {
 }
 
 /** Залишок у кг на початок (колонка «Становить на 25.09.2026» вихідного Донесення). */
-const KG_OPEN: Record<string, number> = { [A80DZ]: 118, [A80]: 22, [A92]: 4, [A95]: 35, [DPZ]: 1483, [DPL5]: 169, [DPL0]: 1279, [DPE]: 434 }
+const KG_OPEN: Record<string, number> = { [A80DZ]: 118, [A80]: 22, [A92]: 4, [A95]: 35, [DPZ]: 1483, [DPL5]: 169, [DPL0]: 1279, [DPE]: 434, [ART]: 792 }
+/** Витрата в кг за період (вводиться вручну): по шляхових листах / по агрегатах. */
+const KG_USED: Record<string, [number | null, number | null]> = { [A80DZ]: [246, null], [A95]: [98, null], [DPL5]: [610, null], [DPL0]: [351, 99] }
 
 export function octoberFixture(): ReportInput {
   const vid = (s: number) => `v${s}`
@@ -54,7 +56,7 @@ export function octoberFixture(): ReportInput {
   return {
     period: { id: 'p', date_from: '2026-09-25', date_to: '2026-10-25', label: 'жовтень', report_year: 2026, report_month: 10, status: 'draft' },
     vehicles, fuels, vehicleFuels, balances, receipts, waybills,
-    fuelKg: Object.entries(KG_OPEN).map(([f, kg]) => ({ period_id: 'p', fuel_type_id: f, kg_open: kg })),
+    fuelKg: Object.entries(KG_OPEN).map(([f, kg]) => ({ period_id: 'p', fuel_type_id: f, kg_open: kg, kg_used_waybills: KG_USED[f]?.[0] ?? null, kg_used_aggregates: KG_USED[f]?.[1] ?? null })),
     periodVehicles: Object.entries(ODO).map(([s, [open]]) => ({ period_id: 'p', vehicle_id: vid(Number(s)), odometer_open: open })),
     settings: {
       unit_code: 'А1446', supplier_unit_code: 'А4240',
