@@ -1,4 +1,4 @@
-import { buildVehicleFuelRows, nextOpenings, vehicleOdometers } from './calc/index.ts'
+import { buildVehicleFuelRows, checkCarryOver, nextOpenings, vehicleOdometers, type CarryMismatch } from './calc/index.ts'
 import { monthName } from './months.ts'
 import { supabase } from './supabase.ts'
 
@@ -117,3 +117,38 @@ export const getSettings = async () =>
 /** Видаляє період разом із його надходженнями, листами та залишками (каскад у БД). */
 export const deletePeriod = async (id: string) =>
   unwrap(await supabase.from('periods').delete().eq('id', id).select())
+
+export interface CarryCheck {
+  prev: Period | null
+  /** Очікувані початкові залишки = закриття попереднього звіту. */
+  expected: { vehicleId: string; fuelTypeId: string; opening: number }[]
+  mismatches: CarryMismatch[]
+}
+
+/** Порівнює початкові залишки звіту із закриттям найближчого попереднього звіту. */
+export async function loadCarryCheck(periodId: string): Promise<CarryCheck> {
+  const period = await getPeriod(periodId)
+  const prevList = unwrap<Period[]>(
+    await supabase.from('periods').select('*').lt('date_from', period.date_from).neq('id', period.id).order('date_from', { ascending: false }).limit(1),
+  )
+  const prev = prevList[0] ?? null
+  if (!prev) return { prev: null, expected: [], mismatches: [] }
+  const [pb, pw, cb] = await Promise.all([listBalances(prev.id), listWaybills(prev.id), listBalances(period.id)])
+  const prevRows = buildVehicleFuelRows(
+    pb.map((b) => ({ vehicleId: b.vehicle_id, fuelTypeId: b.fuel_type_id, opening: b.opening })),
+    pw.map((w) => ({ vehicleId: w.vehicle_id, fuelTypeId: w.fuel_type_id, litersUsed: w.liters_used, litersReceived: w.liters_received })),
+  )
+  return {
+    prev,
+    expected: nextOpenings(prevRows),
+    mismatches: checkCarryOver(prevRows, cb.map((b) => ({ vehicleId: b.vehicle_id, fuelTypeId: b.fuel_type_id, opening: b.opening }))),
+  }
+}
+
+/** Підставляє очікувані початкові залишки (закриття попереднього звіту); решта полів рядка (замір) не чіпається. */
+export async function applyCarryOpenings(periodId: string, items: { vehicleId: string; fuelTypeId: string; opening: number }[]) {
+  if (!items.length) return
+  unwrap(await supabase.from('period_balances').upsert(
+    items.map((o) => ({ period_id: periodId, vehicle_id: o.vehicleId, fuel_type_id: o.fuelTypeId, opening: o.opening })),
+  ).select())
+}
