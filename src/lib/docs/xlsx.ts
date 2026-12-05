@@ -55,7 +55,8 @@ export async function renderXlsx(m: DocModel): Promise<Blob> {
       const asNumber = m.id !== 'donesennya' && !head && /^-?\d+(,\d+)?$/.test(p.cell.text) && !p.cell.text.startsWith('0') && left > 3
       c.value = asNumber ? Number(p.cell.text.replace(',', '.')) : p.cell.text
       c.font = { name: FONT, size: fs, bold: info ? p.row === 0 : header ? p.cell.bold !== false : !!p.cell.bold }
-      c.alignment = { horizontal: head ? 'center' : (p.cell.align ?? m.bodyAlign[p.col]), vertical: 'middle', wrapText: true, textRotation: p.cell.vertical ? 90 : undefined }
+      // Вертикальний текст: по ширині колонки по центру, а по довжині від нижнього краю клітинки.
+      c.alignment = { horizontal: head ? 'center' : (p.cell.align ?? m.bodyAlign[p.col]), vertical: p.cell.vertical ? 'bottom' : 'middle', wrapText: true, textRotation: p.cell.vertical ? 90 : undefined }
     }
     const end = start + rows.length - 1
     for (let i = start; i <= end; i++) for (let j = 1; j <= nc; j++) {
