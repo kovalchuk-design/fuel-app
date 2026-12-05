@@ -1,5 +1,5 @@
 import { saveAs } from 'file-saver'
-import { useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button, Card, ErrorText } from './ui.tsx'
 import { buildAll, renderDocx, renderPdf, renderXlsx, type DocModel, type ReportInput } from '../lib/docs/index.ts'
 
@@ -17,7 +17,8 @@ export default function DocumentsPanel({ input, blocked }: { input: ReportInput;
   const [busy, setBusy] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
-  const host = useRef<HTMLDivElement>(null)
+  const [pdfUrl, setPdfUrl] = useState<string | null>(null)
+  useEffect(() => () => { if (pdfUrl) URL.revokeObjectURL(pdfUrl) }, [pdfUrl])
   const models = buildAll(input)
 
   async function run(m: DocModel, kind: 'xlsx' | 'docx' | 'pdf' | 'preview') {
@@ -27,11 +28,10 @@ export default function DocumentsPanel({ input, blocked }: { input: ReportInput;
       else if (kind === 'docx') saveAs(await renderDocx(m), `${m.fileName}.docx`)
       else if (kind === 'pdf') saveAs(await renderPdf(m, await loadFonts()), `${m.fileName}.pdf`)
       else {
-        const blob = await renderDocx(m)
+        // Перегляд = той самий PDF, що й завантаження: браузерний рендер docx по-різному малює вертикальний текст.
+        const blob = await renderPdf(m, await loadFonts())
+        setPdfUrl(URL.createObjectURL(blob))
         setPreview(TITLES[m.id])
-        const { renderAsync } = await import('docx-preview')
-        await new Promise((r) => setTimeout(r, 0))
-        if (host.current) { host.current.innerHTML = ''; await renderAsync(blob, host.current, undefined, { inWrapper: true, ignoreWidth: false }) }
       }
     } catch (e) { setErr((e as Error).message) } finally { setBusy(null) }
   }
@@ -61,9 +61,9 @@ export default function DocumentsPanel({ input, blocked }: { input: ReportInput;
         <div className="fixed inset-0 z-10 flex flex-col bg-ink/60 p-3 sm:p-4" role="dialog" aria-modal="true" aria-label={preview}>
           <div className="mx-auto flex w-full max-w-6xl items-center justify-between rounded-t-lg bg-surface px-4 py-2.5">
             <strong>{preview}</strong>
-            <Button variant="ghost" onClick={() => setPreview(null)}>Закрити</Button>
+            <Button variant="ghost" onClick={() => { setPreview(null); setPdfUrl(null) }}>Закрити</Button>
           </div>
-          <div ref={host} className="mx-auto w-full max-w-6xl flex-1 overflow-auto rounded-b-lg bg-stripe" />
+          {pdfUrl && <iframe title={preview} src={pdfUrl} className="mx-auto w-full max-w-6xl flex-1 rounded-b-lg bg-stripe" />}
         </div>
       )}
     </Card>
