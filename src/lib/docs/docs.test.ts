@@ -358,3 +358,21 @@ describe('Донесення за зразком (скан, жовтень 2026)
     expect(m.after[0].text.startsWith('Пояснення')).toBe(true)
   })
 })
+
+describe('вертикальні заголовки: початок від нижнього краю, розкладка фіксована (docx)', () => {
+  it('у кожній клітинці з вертикальним текстом абзац вирівняно «вліво» (= від низу), таблиці з fixed layout', async () => {
+    const JSZip = (await import('jszip')).default
+    const blob = await renderDocx(buildDonesennya(inp))
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer())
+    const xml = await zip.file('word/document.xml')!.async('string')
+    const cells = xml.match(/<w:tc>.*?<\/w:tc>/gs)!.filter((c) => c.includes('w:textDirection'))
+    expect(cells.length).toBeGreaterThan(15)
+    for (const c of cells) {
+      expect(c).toContain('w:val="btLr"')
+      expect(c, 'вертикальний текст починається від нижнього краю').toMatch(/<w:jc w:val="(left|start)"/)
+      expect(c).not.toMatch(/<w:jc w:val="center"/)
+    }
+    // інформаційна й основна таблиці мають фіксовану розкладку, ширини колонок не перераховуються
+    expect((xml.match(/<w:tblLayout w:type="fixed"\/>/g) ?? []).length).toBeGreaterThanOrEqual(2)
+  })
+})

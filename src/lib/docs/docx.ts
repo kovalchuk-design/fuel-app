@@ -36,7 +36,8 @@ export async function renderDocx(m: DocModel): Promise<Blob> {
             verticalAlign: D.VerticalAlign.CENTER,
             margins: { top: 20, bottom: 20, left: 60, right: 60 },
             children: [new D.Paragraph({
-              alignment: jc(header || info ? 'center' : (p.cell.align ?? m.bodyAlign[p.col])),
+              // Вертикальний текст іде знизу вгору: вирівнювання «вліво» = початок від нижнього краю клітинки.
+              alignment: jc(p.cell.vertical ? 'left' : header || info ? 'center' : (p.cell.align ?? m.bodyAlign[p.col])),
               // Одинарний інтервал без відступів: заголовок не «розтягується» на всю висоту клітинки.
               spacing: { before: 0, after: 0, line: 210, lineRule: D.LineRuleType.EXACT },
               // Перший рядок групи з об'єднаними клітинками (напр. «л» над «кг») не відривається від наступного при розриві сторінки.
@@ -52,8 +53,8 @@ export async function renderDocx(m: DocModel): Promise<Blob> {
   const children: (InstanceType<typeof D.Paragraph> | InstanceType<typeof D.Table>)[] = [
     ...m.before.map((l) => para(l.text, { align: l.align, bold: l.bold, size: l.size, after: 80 })),
     para('', { after: 60 }),
-    ...(m.infoRows?.length ? [new D.Table({ columnWidths: widths, width: { size: W, type: D.WidthType.DXA }, rows: mkRows(m.infoRows, false, true) }), para('', { after: 60 })] : []),
-    new D.Table({ columnWidths: widths, width: { size: W, type: D.WidthType.DXA }, rows: [...mkRows(m.header, true), ...mkRows(m.body, false)] }),
+    ...(m.infoRows?.length ? [new D.Table({ columnWidths: widths, layout: D.TableLayoutType.FIXED, width: { size: W, type: D.WidthType.DXA }, rows: mkRows(m.infoRows, false, true) }), para('', { after: 60 })] : []),
+    new D.Table({ columnWidths: widths, layout: D.TableLayoutType.FIXED, width: { size: W, type: D.WidthType.DXA }, rows: [...mkRows(m.header, true), ...mkRows(m.body, false)] }),
     para('', { after: 120 }),
     ...m.after.map((l) => para(l.text, { align: l.align, bold: l.bold, size: l.size })),
     para('', { after: 120 }),

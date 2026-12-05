@@ -88,8 +88,8 @@ export async function renderPdf(m: DocModel, fonts: PdfFonts): Promise<Blob> {
         const vl = wrap(p.cell.text, hfont, SIZE, h - 2 * PAD)
         const left0 = x0 + (w - vl.length * LH) / 2
         vl.forEach((ln, i) => {
-          const tw = hfont.widthOfTextAtSize(ln, SIZE)
-          page.drawText(ln, { x: left0 + i * LH + LH / 2 + SIZE * 0.25, y: top - h + (h - tw) / 2, size: SIZE, font: hfont, color: black, rotate: degrees(90) })
+          // Текст починається від нижнього краю клітинки (не по центру довжини); по ширині колонки блок рядків по центру.
+          page.drawText(ln, { x: left0 + i * LH + LH / 2 + SIZE * 0.25, y: top - h + PAD + 1, size: SIZE, font: hfont, color: black, rotate: degrees(90) })
         })
         continue
       }
