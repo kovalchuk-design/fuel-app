@@ -1,17 +1,17 @@
-import { useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { useRefs } from '../auth/Refs.tsx'
 import DocumentsPanel from '../components/DocumentsPanel.tsx'
 import { Card, ErrorText, fmt, num, Scroll, tbl, td, th, thR } from '../components/ui.tsx'
 import { useAsync } from '../hooks/useAsync.ts'
 import { aggregateByFuel, buildVehicleFuelRows, reconcileReceipts, validatePeriod, vehicleOdometers } from '../lib/calc/index.ts'
-import { getPeriod, getSettings, listBalances, listFuelKg, listPeriodVehicles, listReceipts, listWaybills } from '../lib/db.ts'
+import { getPeriod, getSettings, listBalances, listFuelKg, listPeriodVehicles, listReceipts, listWaybills, loadCarryCheck } from '../lib/db.ts'
 
 export default function Reconcile() {
   const { id = '' } = useParams()
   const { vehicles, fuels, vehicleFuels } = useRefs()
   const { data, error } = useAsync(async () => {
-    const [bal, rec, wb, period, settings, pv, fuelKg] = await Promise.all([listBalances(id), listReceipts(id), listWaybills(id), getPeriod(id), getSettings(), listPeriodVehicles(id), listFuelKg(id)])
-    return { bal, rec, wb, period, settings, pv, fuelKg }
+    const [bal, rec, wb, period, settings, pv, fuelKg, carry] = await Promise.all([listBalances(id), listReceipts(id), listWaybills(id), getPeriod(id), getSettings(), listPeriodVehicles(id), listFuelKg(id), loadCarryCheck(id)])
+    return { bal, rec, wb, period, settings, pv, fuelKg, carry }
   }, [id])
   if (error) return <ErrorText>{error}</ErrorText>
   if (!data) return <p className="text-muted">Завантаження…</p>
@@ -45,6 +45,18 @@ export default function Reconcile() {
           <ul className="mt-1 list-disc pl-5 text-sm text-ink/90">
             {issues.map((i, k) => <li key={k}>{[i.vehicleId && vname(i.vehicleId), i.fuelTypeId && fname(i.fuelTypeId), i.message].filter(Boolean).join(': ')}</li>)}
           </ul>
+        </div>
+      )}
+
+      {data.carry.mismatches.length > 0 && (
+        <div role="alert" className="rounded-lg border border-warn/30 bg-warn-soft px-4 py-3">
+          <p className="font-bold text-warn">Початок не збігається із закриттям попереднього звіту: {data.carry.mismatches.length} {data.carry.mismatches.length === 1 ? 'пара' : 'пар'}</p>
+          <ul className="mt-1 list-disc pl-5 text-sm text-ink/90">
+            {data.carry.mismatches.slice(0, 8).map((m) => (
+              <li key={m.vehicleId + m.fuelTypeId}>{vname(m.vehicleId)}: {fname(m.fuelTypeId)}: очікується {fmt(m.expected)}, зараз {fmt(m.actual)}</li>
+            ))}
+          </ul>
+          <p className="mt-2 text-sm">Документи можна завантажити, але перевірте цифри. <Link className="font-semibold text-accent underline" to="../balances">Відкрити «Залишки на початок»</Link></p>
         </div>
       )}
 
