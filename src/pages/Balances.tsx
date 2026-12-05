@@ -3,6 +3,7 @@ import { useOutletContext, useParams } from 'react-router'
 import { useRefs } from '../auth/Refs.tsx'
 import { Button, Card, ConfirmDialog, ErrorText, fmt, inputCls, num, Scroll, tbl, td, th, thR } from '../components/ui.tsx'
 import { summarizeByFuel } from '../lib/calc/index.ts'
+import { usePeriodClosed } from '../hooks/usePeriodClosed.ts'
 import { useAsync } from '../hooks/useAsync.ts'
 import { applyCarryOpenings, listBalances, listFuelKg, listPeriodVehicles, loadCarryCheck, saveBalance, saveFuelKg, saveOdometerOpen } from '../lib/db.ts'
 import { monthName } from '../lib/months.ts'
@@ -17,6 +18,7 @@ export default function Balances() {
   const carry = useAsync(() => loadCarryCheck(id), [id])
   // Значок «⚠» на кроці періоду оновлюється одразу після змін на цьому екрані.
   const layout = useOutletContext<{ refreshCarry?: () => void } | null>()
+  const closed = usePeriodClosed()
   const recheck = async () => { await carry.reload(); layout?.refreshCarry?.() }
   const [confirmAll, setConfirmAll] = useState(false)
   const mismatches = new Map((carry.data?.mismatches ?? []).map((m) => [`${m.vehicleId}|${m.fuelTypeId}`, m]))
@@ -35,6 +37,7 @@ export default function Balances() {
   const get = (v: string, f: string) => data?.find((b) => b.vehicle_id === v && b.fuel_type_id === f)
 
   return (
+    <fieldset disabled={closed} className="contents">
     <div className="flex flex-col gap-5">
     <Card title="Залишки пального в баках на початок періоду, л">
       {error && <ErrorText>{error}</ErrorText>}
@@ -195,5 +198,6 @@ export default function Balances() {
       />
     )}
     </div>
+    </fieldset>
   )
 }

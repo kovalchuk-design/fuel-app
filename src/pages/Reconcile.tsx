@@ -1,15 +1,20 @@
+import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useRefs } from '../auth/Refs.tsx'
 import DocumentsPanel from '../components/DocumentsPanel.tsx'
 import FuelKgCard from '../components/FuelKgCard.tsx'
-import { Card, ErrorText, fmt, num, Scroll, tbl, td, th, thR } from '../components/ui.tsx'
+import { Button, Card, ConfirmDialog, ErrorText, fmt, num, Scroll, tbl, td, th, thR } from '../components/ui.tsx'
 import { useAsync } from '../hooks/useAsync.ts'
+import { usePeriodCtx } from '../hooks/usePeriodClosed.ts'
 import { aggregateByFuel, buildVehicleFuelRows, reconcileReceipts, validatePeriod, vehicleOdometers } from '../lib/calc/index.ts'
-import { getPeriod, getSettings, listBalances, listFuelKg, listPeriodVehicles, listReceipts, listWaybills, loadCarryCheck } from '../lib/db.ts'
+import { getPeriod, getSettings, listBalances, listFuelKg, listPeriodVehicles, listReceipts, listWaybills, loadCarryCheck, setPeriodStatus } from '../lib/db.ts'
 
 export default function Reconcile() {
   const { id = '' } = useParams()
   const { vehicles, fuels, vehicleFuels } = useRefs()
+  const ctx = usePeriodCtx()
+  const [confirm, setConfirm] = useState<'close' | 'open' | null>(null)
+  const [stErr, setStErr] = useState<string | null>(null)
   const { data, error, reload } = useAsync(async () => {
     const [bal, rec, wb, period, settings, pv, fuelKg, carry] = await Promise.all([listBalances(id), listReceipts(id), listWaybills(id), getPeriod(id), getSettings(), listPeriodVehicles(id), listFuelKg(id), loadCarryCheck(id)])
     return { bal, rec, wb, period, settings, pv, fuelKg, carry }
@@ -30,6 +35,12 @@ export default function Reconcile() {
   const fname = (f: string) => fuels.find((x) => x.id === f)?.name ?? f
   const vname = (v: string) => vehicles.find((x) => x.id === v)?.name ?? v
   const empty = rows.length === 0 && receipts.length === 0
+  const closed = data.period.status === 'closed'
+  const canClose = issues.length === 0 && rows.length > 0
+  async function changeStatus(to: 'draft' | 'closed') {
+    setConfirm(null); setStErr(null)
+    try { await setPeriodStatus(id, to); await reload(); ctx?.refreshPeriod?.() } catch (x) { setStErr((x as Error).message) }
+  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -61,18 +72,44 @@ export default function Reconcile() {
         </div>
       )}
 
-      <FuelKgCard
-        periodId={id} fuels={fuels} receipts={data.rec} fuelKg={data.fuelKg} onChanged={reload}
-        litres={new Map(totals.map((t) => [t.fuelTypeId, {
-          opening: t.opening, received: t.received, used: t.used,
-          byAggregates: rows.filter((r) => r.fuelTypeId === t.fuelTypeId && vehicles.find((v) => v.id === r.vehicleId)?.is_generator).reduce((a, r) => a + r.used, 0),
-        }]))}
-      />
+      <fieldset disabled={closed} className="contents">
+        <FuelKgCard
+          periodId={id} fuels={fuels} receipts={data.rec} fuelKg={data.fuelKg} onChanged={reload}
+          litres={new Map(totals.map((t) => [t.fuelTypeId, {
+            opening: t.opening, received: t.received, used: t.used,
+            byAggregates: rows.filter((r) => r.fuelTypeId === t.fuelTypeId && vehicles.find((v) => v.id === r.vehicleId)?.is_generator).reduce((a, r) => a + r.used, 0),
+          }]))}
+        />
+      </fieldset>
 
       <DocumentsPanel
         blocked={issues.length > 0 || rows.length === 0}
         input={{ period: data.period, vehicles, fuels, vehicleFuels, balances: data.bal, periodVehicles: data.pv, fuelKg: data.fuelKg, receipts: data.rec, waybills: data.wb, settings: data.settings }}
       />
+
+      <Card title="Закриття місяця">
+        {stErr && <ErrorText>{stErr}</ErrorText>}
+        {closed ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="mr-auto text-sm text-muted">Звіт закрито: надходження, листи, залишки й кг змінювати не можна. Наступний місяць уже може спиратися на ці залишки.</p>
+            <Button variant="ghost" onClick={() => setConfirm('open')}>Відкрити знову</Button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="mr-auto text-sm text-muted">{canClose ? 'Коли документи перевірені й відправлені, закрийте місяць, щоб ніхто випадково не змінив цифри.' : 'Закрити можна, коли немає розбіжностей у звірці й є дані.'}</p>
+            <Button disabled={!canClose} onClick={() => setConfirm('close')}>Закрити місяць</Button>
+          </div>
+        )}
+      </Card>
+
+      {confirm && (
+        <ConfirmDialog
+          title={confirm === 'close' ? 'Закрити місяць?' : 'Відкрити звіт знову?'}
+          message={confirm === 'close' ? 'Після закриття дані звіту стануть лише для читання. Відкрити його знову можна, доки не створено наступний звіт.' : 'Дані знову можна буде змінювати. Якщо створено пізніший звіт, відкрити не вдасться.'}
+          confirmLabel={confirm === 'close' ? 'Закрити' : 'Відкрити'}
+          onConfirm={() => void changeStatus(confirm === 'close' ? 'closed' : 'draft')} onCancel={() => setConfirm(null)}
+        />
+      )}
 
       <Card title="Звірка надходжень">
         <Scroll>

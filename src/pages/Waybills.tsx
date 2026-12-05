@@ -2,12 +2,14 @@ import { useState, type FormEvent } from 'react'
 import { useParams } from 'react-router'
 import { useRefs } from '../auth/Refs.tsx'
 import { Button, Card, DeleteX, Empty, ErrorText, Field, fmt, inputCls, Modal, num, Scroll, tbl, td, th, thR } from '../components/ui.tsx'
+import { usePeriodClosed } from '../hooks/usePeriodClosed.ts'
 import { useAsync } from '../hooks/useAsync.ts'
 import { deleteRow, insertRow, listPeriodVehicles, listWaybills } from '../lib/db.ts'
 
 export default function Waybills() {
   const { id = '' } = useParams()
   const { vehicles, fuels, vehicleFuels } = useRefs()
+  const closed = usePeriodClosed()
   const { data, error, reload } = useAsync(() => listWaybills(id), [id])
   const pv = useAsync(() => listPeriodVehicles(id), [id])
 
@@ -60,7 +62,7 @@ export default function Waybills() {
   }
 
   return (
-    <>
+    <fieldset disabled={closed} className="contents">
       <Card
         title="Шляхові листи"
         aside={
@@ -138,6 +140,6 @@ export default function Waybills() {
           </form>
         </Modal>
       )}
-    </>
+    </fieldset>
   )
 }

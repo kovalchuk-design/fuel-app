@@ -2,12 +2,14 @@ import { useState, type FormEvent } from 'react'
 import { useParams } from 'react-router'
 import { useRefs } from '../auth/Refs.tsx'
 import { Button, Card, DeleteX, Empty, ErrorText, Field, fmt, inputCls, num, Scroll, tbl, td, th, thR } from '../components/ui.tsx'
+import { usePeriodClosed } from '../hooks/usePeriodClosed.ts'
 import { useAsync } from '../hooks/useAsync.ts'
 import { deleteRow, insertRow, listReceipts } from '../lib/db.ts'
 
 export default function Receipts() {
   const { id = '' } = useParams()
   const { fuels } = useRefs()
+  const closed = usePeriodClosed()
   const { data, error, reload } = useAsync(() => listReceipts(id), [id])
   const [fuel, setFuel] = useState('')
   const [liters, setLiters] = useState('')
@@ -26,6 +28,7 @@ export default function Receipts() {
   }
 
   return (
+    <fieldset disabled={closed} className="contents">
     <div className="grid items-start gap-6 lg:grid-cols-[1fr_20rem]">
       <Card title="Надходження від постачальника">
         {error && <ErrorText>{error}</ErrorText>}
@@ -65,5 +68,6 @@ export default function Receipts() {
         </form>
       </Card>
     </div>
+    </fieldset>
   )
 }
