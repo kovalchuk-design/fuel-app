@@ -7,7 +7,7 @@ import { getPeriod, listReceipts, listWaybills, loadCarryCheck } from '../lib/db
 export default function PeriodLayout() {
   const { id = '' } = useParams()
   const { pathname } = useLocation()
-  const { data, error } = useAsync(() => getPeriod(id), [id])
+  const { data, error, reload: refreshPeriod } = useAsync(() => getPeriod(id), [id])
   // Лічильники оновлюються при переході між кроками.
   const { data: counts } = useAsync(async () => ({ r: (await listReceipts(id)).length, w: (await listWaybills(id)).length }), [id, pathname])
   const { data: carry, reload: refreshCarry } = useAsync(() => loadCarryCheck(id), [id, pathname])
@@ -26,6 +26,11 @@ export default function PeriodLayout() {
         <h1 className="text-xl font-bold">{monthName(data.report_month).charAt(0).toUpperCase() + monthName(data.report_month).slice(1)} {data.report_year}</h1>
         <p className="font-mono text-sm tabular-nums text-muted">{fmtDate(data.date_from)} – {fmtDate(data.date_to)}</p>
       </div>
+      {data.status === 'closed' && (
+        <div role="status" className="rounded-lg border border-accent/30 bg-accent-soft px-4 py-3 text-sm">
+          <strong className="text-accent">Місяць закрито.</strong> Дані лише для перегляду; документи можна завантажувати. Щоб змінити, відкрийте звіт знову на кроці «Звірка і документи».
+        </div>
+      )}
       <nav aria-label="Кроки періоду" className="flex gap-1 overflow-x-auto border-b border-line pb-px">
         {steps.map(([to, label, count], i) => (
           <NavLink key={to} to={to} className={({ isActive }) =>
@@ -43,7 +48,7 @@ export default function PeriodLayout() {
           </NavLink>
         ))}
       </nav>
-      <Outlet context={{ period: data, refreshCarry }} />
+      <Outlet context={{ period: data, refreshCarry, refreshPeriod }} />
     </div>
   )
 }
