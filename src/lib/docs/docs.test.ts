@@ -371,6 +371,10 @@ describe('вертикальні заголовки: початок від ни�
       expect(c).toContain('w:val="btLr"')
       expect(c, 'вертикальний текст починається від нижнього краю').toMatch(/<w:jc w:val="(left|start)"/)
       expect(c).not.toMatch(/<w:jc w:val="center"/)
+      // блок рядків по центру колонки: бічні поля однакові й підігнані під кількість рядків
+      const mar = c.match(/<w:tcMar>.*?<\/w:tcMar>/s)![0]
+      const side = (n: string) => Number(mar.match(new RegExp(`<w:${n} [^>]*w:w="(\\d+)"`))![1])
+      expect(side('left')).toBe(side('right'))
     }
     // інформаційна й основна таблиці мають фіксовану розкладку, ширини колонок не перераховуються
     expect((xml.match(/<w:tblLayout w:type="fixed"\/>/g) ?? []).length).toBeGreaterThanOrEqual(2)

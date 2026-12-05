@@ -1,3 +1,4 @@
+import { boldWidth } from './metrics.ts'
 import { placeCells, type Align, type DCell, type DocModel } from './model.ts'
 
 const FONT = 'Times New Roman'
@@ -17,6 +18,21 @@ export async function renderDocx(m: DocModel): Promise<Blob> {
 
   const fs = m.fontSize ?? 9
   const VH = m.verticalHeaderHeight ?? 0
+  /** Рядки вертикального заголовка: перенос задаємо самі (за ширинами літер), щоб блок рядків мав відому товщину. */
+  const wrapVertical = (text: string, lenPt: number): string[] => {
+    const out: string[] = []
+    for (const para of text.split('\n')) {
+      let cur = ''
+      for (const word of para.split(' ')) {
+        const t = cur ? `${cur} ${word}` : word
+        if (!cur || boldWidth(t, fs) <= lenPt) cur = t
+        else { out.push(cur); cur = word }
+      }
+      out.push(cur)
+    }
+    return out
+  }
+  const LINE = 210 // крок рядка вертикального тексту, twips
   const mkRows = (rows: DCell[][], header: boolean, info = false) => {
     const placed = placeCells(rows, widths.length)
     return rows.map((_, ri) =>
@@ -27,6 +43,10 @@ export async function renderDocx(m: DocModel): Promise<Blob> {
         height: header && VH && ri < 2 ? { value: Math.round((ri === 0 ? 14 : VH - 14) * 20), rule: D.HeightRule.ATLEAST } : undefined,
         children: placed.filter((p) => p.row === ri).map((p) => {
           const w = widths.slice(p.col, p.col + p.colSpan).reduce((a, b) => a + b, 0)
+          // Вертикальна клітинка: бічні поля підганяємо під товщину блоку рядків, тож блок стоїть по центру незалежно від того,
+          // від якого краю програма (Word, LibreOffice, перегляд) його «притискає».
+          const vLines = p.cell.vertical ? wrapVertical(p.cell.text, ((p.rowSpan > 1 ? VH : VH - 14) - 2) * 0.96) : []
+          const side = p.cell.vertical ? Math.max(20, Math.floor((w - vLines.length * LINE) / 2)) : 60
           return new D.TableCell({
             columnSpan: p.colSpan > 1 ? p.colSpan : undefined,
             rowSpan: p.rowSpan > 1 ? p.rowSpan : undefined,
@@ -34,15 +54,17 @@ export async function renderDocx(m: DocModel): Promise<Blob> {
             borders,
             textDirection: p.cell.vertical ? D.TextDirection.BOTTOM_TO_TOP_LEFT_TO_RIGHT : undefined,
             verticalAlign: D.VerticalAlign.CENTER,
-            margins: { top: 20, bottom: 20, left: 60, right: 60 },
+            margins: { top: 20, bottom: 20, left: side, right: side },
             children: [new D.Paragraph({
               // Вертикальний текст іде знизу вгору: вирівнювання «вліво» = початок від нижнього краю клітинки.
               alignment: jc(p.cell.vertical ? 'left' : header || info ? 'center' : (p.cell.align ?? m.bodyAlign[p.col])),
               // Одинарний інтервал без відступів: заголовок не «розтягується» на всю висоту клітинки.
-              spacing: { before: 0, after: 0, line: 210, lineRule: D.LineRuleType.EXACT },
+              spacing: { before: 0, after: 0, line: LINE, lineRule: D.LineRuleType.EXACT },
               // Перший рядок групи з об'єднаними клітинками (напр. «л» над «кг») не відривається від наступного при розриві сторінки.
               keepNext: !header && !info && rows.length > ri + 1 && placed.some((q) => q.row === ri && q.rowSpan > 1),
-              children: [run(p.cell.text, fs, info ? ri === 0 : header ? p.cell.bold !== false : !!p.cell.bold)],
+              children: p.cell.vertical
+                ? vLines.map((t, i) => new D.TextRun({ text: t, font: FONT, size: fs * 2, bold: p.cell.bold !== false, break: i ? 1 : undefined }))
+                : [run(p.cell.text, fs, info ? ri === 0 : header ? p.cell.bold !== false : !!p.cell.bold)],
             })],
           })
         }),
