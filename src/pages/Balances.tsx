@@ -155,7 +155,7 @@ export default function Balances() {
 
     <Card title="Залишок у кілограмах на початок періоду (для Донесення)">
       {kg.error && <ErrorText>{kg.error}</ErrorText>}
-      <p className="mb-3 text-sm text-muted">Кілограми ведуться окремо від літрів. Для пального, де був рух, кг на початок введіть вручну.</p>
+      <p className="mb-3 text-sm text-muted">Кілограми ведуться окремо від літрів. У новому звіті кг на початок підставляється із закриття попереднього (початок + прибуло − витрата в кг); якщо витрату в кг не вводили, введіть початок вручну.</p>
       <Scroll>
         <table className={`${tbl} min-w-[30rem]`}>
           <thead><tr><th className={`${th} w-80`}>Пальне</th><th className={`${thR} w-36`}>Залишок, кг</th><th className={th} /></tr></thead>

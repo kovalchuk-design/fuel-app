@@ -1,4 +1,4 @@
-import { buildVehicleFuelRows, checkCarryOver, nextOpenings, vehicleOdometers, type CarryMismatch } from './calc/index.ts'
+import { buildVehicleFuelRows, checkCarryOver, fuelKgClosing, nextOpenings, vehicleOdometers, type CarryMismatch } from './calc/index.ts'
 import { monthName } from './months.ts'
 import { supabase } from './supabase.ts'
 
@@ -13,7 +13,7 @@ export interface WaybillRow {
   liters_used: number; liters_received: number; odometer_start: number | null; odometer_end: number | null
 }
 export interface PeriodVehicle { period_id: string; vehicle_id: string; odometer_open: number | null }
-export interface PeriodFuelKg { period_id: string; fuel_type_id: string; kg_open: number | null }
+export interface PeriodFuelKg { period_id: string; fuel_type_id: string; kg_open: number | null; kg_used_waybills: number | null; kg_used_aggregates: number | null }
 export interface BalanceRow { period_id: string; vehicle_id: string; fuel_type_id: string; opening: number; measured_closing: number | null }
 
 function unwrap<T>(res: { data: T | null; error: { message: string } | null }): T {
@@ -54,7 +54,8 @@ export const saveOdometerOpen = async (row: PeriodVehicle) =>
 export const listFuelKg = async (periodId: string) =>
   unwrap<PeriodFuelKg[]>(await supabase.from('period_fuel_kg').select('*').eq('period_id', periodId))
 
-export const saveFuelKg = async (row: PeriodFuelKg) =>
+/** Зберігає лише передані поля (решта поля рядка лишається). */
+export const saveFuelKg = async (row: Partial<PeriodFuelKg> & { period_id: string; fuel_type_id: string }) =>
   unwrap(await supabase.from('period_fuel_kg').upsert(row).select())
 
 export const insertRow = async (table: 'supplier_receipts' | 'waybills', row: Record<string, unknown>) =>
@@ -92,13 +93,20 @@ export async function createPeriod(year: number, month: number, dateFrom: string
     for (const w of wb) if (!pv.some((x) => x.vehicle_id === w.vehicle_id) && !carried.some((c) => c.vehicle_id === w.vehicle_id))
       carried.push({ period_id: period.id, vehicle_id: w.vehicle_id, odometer_open: odo(w.vehicle_id).end })
     if (carried.length) unwrap(await supabase.from('period_vehicles').insert(carried).select())
-    // Кг на початок: переносяться лише для пального без руху за період (тоді залишок у кг не змінився);
-    // де був рух, кг на кінець невідомі, і їх вводять вручну.
-    const kg = await listFuelKg(prev.id)
+    // Кг на початок = залишок у кг на кінець попереднього звіту (початок + прибуло − витрата; без руху = початок).
+    // Де був рух, а витрату в кг не введено, закриття невідоме: кг на початок вводять вручну.
+    const [kg, prevReceipts] = await Promise.all([listFuelKg(prev.id), listReceipts(prev.id)])
     const moved = new Set<string>()
     for (const w of wb) if (w.liters_received || w.liters_used) moved.add(w.fuel_type_id)
-    const kgCarried = kg.filter((k) => k.kg_open != null && !moved.has(k.fuel_type_id))
-      .map((k) => ({ period_id: period.id, fuel_type_id: k.fuel_type_id, kg_open: k.kg_open }))
+    for (const r of prevReceipts) if (r.liters) moved.add(r.fuel_type_id)
+    const kgCarried = kg.flatMap((k) => {
+      const recs = prevReceipts.filter((r) => r.fuel_type_id === k.fuel_type_id && r.kg != null)
+      const closing = fuelKgClosing({
+        open: k.kg_open, received: recs.length ? recs.reduce((a, r) => a + (r.kg ?? 0), 0) : null,
+        usedWaybills: k.kg_used_waybills, usedAggregates: k.kg_used_aggregates, moved: moved.has(k.fuel_type_id),
+      })
+      return closing == null ? [] : [{ period_id: period.id, fuel_type_id: k.fuel_type_id, kg_open: closing }]
+    })
     if (kgCarried.length) unwrap(await supabase.from('period_fuel_kg').insert(kgCarried).select())
   }
   return period

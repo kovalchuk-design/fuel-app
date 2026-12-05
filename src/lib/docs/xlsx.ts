@@ -30,6 +30,8 @@ export async function renderXlsx(m: DocModel): Promise<Blob> {
   const nc = m.colWidths.length
   const total = m.colWidths.reduce((a, b) => a + b, 0)
   ws.columns = m.colWidths.map((w) => ({ width: Math.max(4, Math.round((w / total) * 150)) }))
+  const fs = m.fontSize ?? 9
+  const VH = m.verticalHeaderHeight ?? 0
   let r = 1
   const line = (text: string, align: 'left' | 'center' | 'right', bold: boolean, size: number) => {
     ws.mergeCells(r, 1, r, nc)
@@ -42,25 +44,29 @@ export async function renderXlsx(m: DocModel): Promise<Blob> {
   }
   for (const l of m.before) line(l.text, l.align ?? 'left', !!l.bold, l.size ?? 10)
   r++
-  const table = (rows: typeof m.body, header: boolean) => {
+  const table = (rows: typeof m.body, header: boolean, info = false) => {
     const start = r
+    const head = header || info
     for (const p of placeCells(rows, nc)) {
       const top = start + p.row, left = p.col + 1
       if (p.rowSpan > 1 || p.colSpan > 1) ws.mergeCells(top, left, top + p.rowSpan - 1, left + p.colSpan - 1)
       const c = ws.getCell(top, left)
-      c.value = header ? p.cell.text : (/^-?\d+(,\d+)?$/.test(p.cell.text) && !p.cell.text.startsWith('0') && left > 3 ? Number(p.cell.text.replace(',', '.')) : p.cell.text)
-      c.font = { name: FONT, size: 9, bold: header ? p.cell.bold !== false : !!p.cell.bold }
-      c.alignment = { horizontal: header ? 'center' : (p.cell.align ?? m.bodyAlign[p.col]), vertical: 'middle', wrapText: true }
+      // У Донесенні формат чисел (151,0 / 516,70) зберігаємо текстом, як у формі.
+      const asNumber = m.id !== 'donesennya' && !head && /^-?\d+(,\d+)?$/.test(p.cell.text) && !p.cell.text.startsWith('0') && left > 3
+      c.value = asNumber ? Number(p.cell.text.replace(',', '.')) : p.cell.text
+      c.font = { name: FONT, size: fs, bold: info ? p.row === 0 : header ? p.cell.bold !== false : !!p.cell.bold }
+      c.alignment = { horizontal: head ? 'center' : (p.cell.align ?? m.bodyAlign[p.col]), vertical: 'middle', wrapText: true, textRotation: p.cell.vertical ? 90 : undefined }
     }
     const end = start + rows.length - 1
     for (let i = start; i <= end; i++) for (let j = 1; j <= nc; j++) {
       ws.getCell(i, j).border = { top: { style: 'thin' }, left: { style: 'thin' }, bottom: { style: 'thin' }, right: { style: 'thin' } }
     }
-    if (header) {
+    if (head) {
       // Висота рядків заголовка за реальною кількістю рядків тексту; об'єднані клітинки не мають зайвого простору.
       const heights = rows.map(() => LINE_PT + 3)
       const placed = placeCells(rows, nc)
       const need = (p: (typeof placed)[number]) => {
+        if (p.cell.vertical) return VH
         const chars = (ws.columns.slice(p.col, p.col + p.colSpan).reduce((a, c) => a + (c.width ?? 8), 0)) * 0.95
         return wrapLines(p.cell.text, Math.max(3, Math.floor(chars))) * LINE_PT + 3
       }
@@ -73,9 +79,11 @@ export async function renderXlsx(m: DocModel): Promise<Blob> {
     }
     r = end + 1
   }
+  if (m.infoRows?.length) { table(m.infoRows, false, true); r++ }
+  const headerStart = r
   table(m.header, true)
   table(m.body, false)
-  ws.pageSetup.printTitlesRow = `${m.before.length + 2}:${m.before.length + 1 + m.header.length}`
+  ws.pageSetup.printTitlesRow = `${headerStart}:${headerStart + m.header.length - 1}`
   r++
   for (const l of m.after) line(l.text, l.align ?? 'left', !!l.bold, l.size ?? 10)
   r++
@@ -87,7 +95,17 @@ export async function renderXlsx(m: DocModel): Promise<Blob> {
     ws.mergeCells(r, b + 1, r, nc); ws.getCell(r, b + 1).value = s.name
     for (const c of [1, a + 1, b + 1]) { ws.getCell(r, c).font = { name: FONT, size: 10 }; ws.getCell(r, c).alignment = { wrapText: true, vertical: 'top' } }
     ws.getRow(r).height = s.title.length > 60 ? 30 : 16
-    r += 2
+    if (m.signCaption) {
+      // Лінія під підписом і напис «(посада, військове звання, підпис, прізвище)» праворуч, як у зразку.
+      for (let c = 1; c <= nc; c++) ws.getCell(r, c).border = { bottom: { style: 'thin' } }
+      r++
+      ws.mergeCells(r, a + 1, r, nc)
+      const cc = ws.getCell(r, a + 1)
+      cc.value = m.signCaption
+      cc.font = { name: FONT, size: 7 }
+      cc.alignment = { horizontal: 'center', vertical: 'top' }
+      r += 2
+    } else r += 2
   }
   const buf = await wb.xlsx.writeBuffer()
   return new Blob([buf as ArrayBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })

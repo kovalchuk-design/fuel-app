@@ -22,34 +22,6 @@ const fonts = {
   bold: new Uint8Array(readFileSync('public/fonts/LiberationSerif-Bold.ttf')),
 }
 
-describe('Донесення: підсумки збігаються з наданим жовтневим документом', () => {
-  const d = buildDonesennya(inp)
-  const row = (name: string) => grid(d).find((r) => r[1] === name)!
-  it('ДП-Л В5: 281 / 865 / 805 / 341', () => {
-    const r = row('ДП-Л Євро 5 В5')
-    expect([r[3], r[4], r[7], r[8]]).toEqual(['281', '865', '805', '341'])
-  })
-  it('ДП-Л В0: 1442 / 297 / 505 (110 по агрегатах) / 1234', () => {
-    const r = row('ДП-Л Євро 5 В0')
-    expect([r[3], r[4], r[5], r[6], r[7], r[8]]).toEqual(['1442', '297', '395', '110', '505', '1234'])
-  })
-  it('А-80 ДЗ: 151 / 290 / 326 / 115', () => {
-    const r = row('А-80 ДЗ')
-    expect([r[3], r[4], r[7], r[8]]).toEqual(['151', '290', '326', '115'])
-  })
-  it('А-95: кінець 79; ДП-З: 1743; ДТ.Е: 516,7', () => {
-    expect(row('А-95 Євро 5 Е0')[8]).toBe('79')
-    expect(row('ДП-З Євро 5 В5')[8]).toBe('1743')
-    expect(row('ДП-Л Євро 5 В0 (ДТ.Е К5 сорт Е)')[8]).toBe('516,7')
-  })
-  it('кг: прибуло береться з надходжень (ДП-Л В5: 727)', () => {
-    const g = grid(d)
-    const i = g.findIndex((r) => r[1] === 'ДП-Л Євро 5 В5')
-    expect(g[i + 1][2]).toBe('кг')
-    expect(g[i + 1][4]).toBe('727')
-  })
-})
-
 describe('Розшифровка / Відомість', () => {
   it('Богдан: пробіг у Відомості — кінець спідометра 59900; Розшифровка: 15+185−167=33', () => {
     const r = grid(buildRaspiska(inp)).find((x) => x[1] === 'Богдан 2251')!
@@ -124,11 +96,6 @@ describe('об’єднані клітинки і вирівнювання по 
     const placed = placeCells(m.body, m.colWidths.length).filter((p) => p.row === 0)
     expect(placed.filter((p) => p.rowSpan === 2).map((p) => p.col).sort((a, b) => a - b)).toEqual([0, 2, 3, 4, 5, 10])
   })
-  it('Донесення: № і найменування об’єднані на рядки л/кг', () => {
-    const m = buildDonesennya(inp)
-    const placed = placeCells(m.body, m.colWidths.length).filter((p) => p.row === 0)
-    expect(placed.filter((p) => p.rowSpan === 2).map((p) => p.col)).toEqual([0, 1])
-  })
   it('Відомість без колонки «Підрозділ»', () => {
     const m = buildVidomist(inp)
     expect(placeCells(m.header, m.colWidths.length).some((p) => p.cell.text === 'Підрозділ')).toBe(false)
@@ -145,7 +112,7 @@ describe('об’єднані клітинки і вирівнювання по 
 
 describe('ширини колонок: назви пального в один рядок, слова заголовків не розриваються', () => {
   // Найвужчий випадок — docx: робоча ширина 770 пт, шрифт 9 пт, поля клітинки по 3 пт.
-  const PAGE_PT = 770, PAD_PT = 6, SIZE = 9
+  const PAGE_PT = 770, PAD_PT = 6
   const FUEL_COLS = ['Марка ПММ', 'Найменування пального', 'Найменування військового майна']
   it('усі колонки з видом пального вміщують найдовшу назву в один рядок', async () => {
     const { PDFDocument } = await import('pdf-lib')
@@ -154,6 +121,7 @@ describe('ширини колонок: назви пального в один �
     const reg = await pdf.embedFont(fonts.regular)
     const bold = await pdf.embedFont(fonts.bold)
     for (const m of [buildRaspiska(inp), buildVidomist(inp), buildDonesennya(inp)]) {
+      const SIZE = m.fontSize ?? 9
       const total = m.colWidths.reduce((a, b) => a + b, 0)
       const widthOf = (col: number) => (m.colWidths[col] / total) * PAGE_PT - PAD_PT
       const headers = placeCells(m.header, m.colWidths.length)
@@ -174,8 +142,38 @@ describe('ширини колонок: назви пального в один �
           expect(w, `${m.id}: номер «${p.cell.text}» ${w.toFixed(0)} пт > ${widthOf(p.col).toFixed(0)} пт`).toBeLessThanOrEqual(widthOf(p.col))
         }
       }
-      // найдовше слово кожного заголовка вміщується без розриву посеред слова
-      for (const p of headers) {
+      // заголовки інформаційної таблиці (Донесення): слова не розриваються
+      if (m.infoRows?.length) {
+        for (const p of placeCells(m.infoRows, m.colWidths.length).filter((x) => x.row === 0)) {
+          const avail = [...Array(p.colSpan).keys()].reduce((a, k) => a + (m.colWidths[p.col + k] / total) * PAGE_PT, 0) - PAD_PT
+          for (const word of p.cell.text.split(/\s+/)) {
+            const w = bold.widthOfTextAtSize(word, SIZE)
+            expect(w, `${m.id}: слово «${word}» в інформаційній таблиці ${w.toFixed(0)} пт > ${avail.toFixed(0)} пт`).toBeLessThanOrEqual(avail)
+          }
+        }
+      }
+      // числа в тілі таблиці вміщуються в клітинку без переносу
+      for (const p of placeCells(m.body, m.colWidths.length)) {
+        const t = p.cell.text
+        if (!t || /\s/.test(t) || p.colSpan > 1 || !/^[\d,.-]+$/.test(t)) continue
+        const w = (p.cell.bold ? bold : reg).widthOfTextAtSize(t, SIZE)
+        expect(w, `${m.id}: число «${t}» ${w.toFixed(0)} пт > ${widthOf(p.col).toFixed(0)} пт`).toBeLessThanOrEqual(widthOf(p.col))
+      }
+      // вертикальні заголовки (текст знизу вгору): рядки вміщуються по ширині колонки
+      const vh = m.verticalHeaderHeight ?? 0
+      for (const p of headers.filter((x) => x.cell.vertical && x.cell.text)) {
+        const words = p.cell.text.split(/\s+/)
+        let lines = 1, cur = ''
+        for (const wd of words) {
+          const tryLine = cur ? `${cur} ${wd}` : wd
+          if (bold.widthOfTextAtSize(tryLine, SIZE) <= vh - 6 || !cur) cur = tryLine
+          else { lines++; cur = wd }
+        }
+        const lh = SIZE * 1.18
+        expect(lines * lh, `${m.id}: вертикальний заголовок «${p.cell.text}» у ${lines} рядків`).toBeLessThanOrEqual(widthOf(p.col) + PAD_PT)
+      }
+      // найдовше слово кожного (горизонтального) заголовка вміщується без розриву посеред слова
+      for (const p of headers.filter((x) => !x.cell.vertical)) {
         const avail = p.colSpan === 1 ? widthOf(p.col) : [...Array(p.colSpan).keys()].reduce((a, k) => a + widthOf(p.col + k) + PAD_PT, 0) - PAD_PT
         for (const word of p.cell.text.split(/\s+/)) {
           const w = bold.widthOfTextAtSize(word, SIZE)
@@ -184,26 +182,6 @@ describe('ширини колонок: назви пального в один �
       }
     }
   })
-})
-
-describe('Донесення: кілограми як у вихідному документі (окремий облік, без густини)', () => {
-  const g = grid(buildDonesennya(inp))
-  // [пальне, початок кг, прибуло кг, залишок на кінець кг] — рядки «кг» вихідного Донесення; порожньо там, де в оригіналі порожньо
-  const expected: [string, string, string, string][] = [
-    ['А-80 ДЗ', '118', '216', ''], ['А-80', '22', '', '22'], ['А-92 Євро 5 Е0', '4', '', '4'], ['А-95 Євро 5 Е0', '35', '122', ''],
-    ['ДП-З Євро 5 В5', '1483', '', '1483'], ['ДП-Л Євро 5 В5', '169', '727', ''], ['ДП-Л Євро 5 В0', '1279', '249', ''],
-    ['ДП-Л Євро 5 В0 (ДТ.Е К5 сорт Е)', '434', '', '434'], ['ДП-Артика Євро 5 В0', '', '', ''],
-  ]
-  for (const [name, open, recv, close] of expected) {
-    it(`${name}: початок ${open || '—'}, прибуло ${recv || '—'}, кінець ${close || '—'}`, () => {
-      const i = g.findIndex((r) => r[1] === name)
-      const kg = g[i + 1]
-      expect(kg[2]).toBe('кг')
-      expect([kg[3], kg[4], kg[8]]).toEqual([open, recv, close])
-      // «вибуло» в кг не показується (в оригіналі порожньо)
-      expect([kg[5], kg[6], kg[7]]).toEqual(['', '', ''])
-    })
-  }
 })
 
 describe('правило: машина показує всі види пального свого класу', () => {
@@ -227,9 +205,9 @@ describe('правило: машина показує всі види пальн
     const r = rows.find((x) => x[1] === 'Богдан 2251' && x[5] === 'ДП-Л Євро 5 В5')!
     expect([r[6], r[7], r[8], r[10]]).toEqual(['15', '185', '167', '33'])
   })
-  it('підсумки Донесення не залежать від кількості нульових рядків', () => {
+  it('підсумки Донесення не залежать від кількості нульових рядків (ДП-Л В5: кінець 341,0)', () => {
     const d = grid(buildDonesennya(full)).find((r) => r[1] === 'ДП-Л Євро 5 В5')!
-    expect([d[3], d[4], d[7], d[8]]).toEqual(['281', '865', '805', '341'])
+    expect([d[5], d[6], d[11], d[17]]).toEqual(['281,0', '865', '805', '341,0'])
   })
 })
 
@@ -306,5 +284,77 @@ describe('Відомість: секції за видом пального з �
     const gg = grid(buildVidomist(moved))
     const total92 = gg.find((r) => r[2] === 'ВСЬОГО' && r[1] === 'А-92 Євро 5 Е0')!
     expect(total92[6]).toBe('15') // 5 (ГАЗ 32213) + 10 (ЗІЛ)
+  })
+})
+
+
+describe('Донесення за зразком (скан, жовтень 2026): кожна клітинка', () => {
+  const m = buildDonesennya(inp)
+  const g = grid(m)
+  // індекси 0-based: колонка 6 → [5] (початок), 7 → [6], 10 → [9], 12 → [11], 14 → [13], 16 → [15], 18 → [17]
+  const pick = (r: string[]) => [r[5], r[6], r[9], r[11], r[13], r[15], r[17]]
+  // [назва, рядок «л», рядок «кг»]: початок | зі складу | усього прибуло | по листах | по агрегатах | усього вибуло | кінець
+  const expected: [string, string[], string[]][] = [
+    ['Бензин А-80 ДЗ', ['151,0', '290', '290,0', '326', '', '326,0', '115,0'], ['118,0', '216', '216,0', '246', '', '246,0', '88,0']],
+    ['Бензин А-80', ['16,0', '', '', '', '', '', '16,0'], ['22,0', '', '', '', '', '', '22,0']],
+    ['А-92 Євро 5 Е0', ['5,0', '', '', '', '', '', '5,0'], ['4,0', '', '', '', '', '', '4,0']],
+    // у зразку кг А-95: 35 + 122 − 98 = 59, надруковано 60,0; рахуємо за формулою
+    ['А-95 Євро 5 Е0', ['47,0', '160', '160,0', '128', '', '128,0', '79,0'], ['35,0', '122', '122,0', '98', '', '98,0', '59,0']],
+    ['ДП-З Євро 5 В5', ['1743,0', '', '', '', '', '', '1743,0'], ['1483,0', '', '', '', '', '', '1483,0']],
+    ['ДП-Л Євро 5 В5', ['281,0', '865', '865,0', '805', '', '805,0', '341,0'], ['169,0', '727', '727,0', '610', '', '610,0', '286,0']],
+    ['ДП-Л Євро 5 В0', ['1442,0', '297', '297,0', '395', '110,0', '505,0', '1234,0'], ['1279,0', '249', '249,0', '351', '99,0', '450,0', '1078,0']],
+    ['ДП-Л Євро 5 В0 (ДТ.Е К5 сорт Е)', ['516,70', '', '', '', '', '', '516,70'], ['434,0', '', '', '', '', '', '434,0']],
+    ['ДП-Артика Євро 5 В0', ['935,0', '', '', '', '', '', '935,0'], ['792,0', '', '', '', '', '', '792,0']],
+  ]
+  expected.forEach(([name, l, kg], i) => {
+    it(`${i + 1}. ${name}: л і кг`, () => {
+      const r = g.findIndex((x) => x[1] === name)
+      expect(r, 'рядок знайдено').toBeGreaterThanOrEqual(0)
+      expect(g[r][0]).toBe(String(i + 1))
+      expect([g[r][3], g[r + 1][3]]).toEqual(['л', 'кг'])
+      expect(pick(g[r])).toEqual(l)
+      expect(pick(g[r + 1])).toEqual(kg)
+    })
+  })
+  it('рядків пального рівно 9 і вони йдуть у порядку форми (А-80 ДЗ першим)', () => {
+    expect(g.filter((r) => r[3] === 'л').slice(0, 9).map((r) => r[1])).toEqual(expected.map((e) => e[0]))
+  })
+  it('друга сторінка: сталі масла й рідини, № 10–15, цифри не змінюються', () => {
+    const mats: [string, string, string][] = [['Олива РЖ', '5,00', '4,50'], ['ГТЖ-22М', '7,50', '7,50'], ['Антифриз М - 40', '0,00', '0,00'], ['Тосол А - 40', '0,00', '0,00'], ['М10Г2К', '0,00', '0,00'], ['М6з 10В', '0,00', '0,00']]
+    mats.forEach(([name, l, kg], i) => {
+      const r = g.findIndex((x) => x[1] === name)
+      expect(g[r][0]).toBe(String(10 + i))
+      expect([g[r][3], g[r][5], g[r][9], g[r][15], g[r][17]]).toEqual(['л', l, '0,0', '0,0', l])
+      expect([g[r + 1][3], g[r + 1][5], g[r + 1][9], g[r + 1][15], g[r + 1][17]]).toEqual(['кг', kg, '0,0', '0,0', kg])
+    })
+  })
+  it('сталі позиції однакові, хоч би що було в даних місяця', () => {
+    const other = { ...inp, receipts: [], waybills: [], fuelKg: [] }
+    const g2 = grid(buildDonesennya(other))
+    const r = g2.findIndex((x) => x[1] === 'Олива РЖ')
+    expect([g2[r][5], g2[r + 1][5], g2[r][17], g2[r + 1][17]]).toEqual(['5,00', '4,50', '5,00', '4,50'])
+  })
+  it('кінець таблиці: «Контрольне число | 15 ( п\'ятнадцять порядкових номерів)» останнім рядком', () => {
+    const last = g[g.length - 1]
+    expect(last[0]).toBe('Контрольне число')
+    expect(last[2]).toBe("15 ( п'ятнадцять порядкових номерів)")
+  })
+  it('24 колонки, нумерація 1–24 під заголовком, групи «Прибуло» і «Вибуло»', () => {
+    expect(m.colWidths).toHaveLength(24)
+    const hd = placeCells(m.header, 24)
+    expect(m.header[m.header.length - 1].map((c) => c.text)).toEqual(Array.from({ length: 24 }, (_, i) => String(i + 1)))
+    expect(hd.find((p) => p.cell.text === 'Прибуло')).toMatchObject({ col: 6, colSpan: 5 })
+    expect(hd.find((p) => p.cell.text === 'Вибуло')).toMatchObject({ col: 11, colSpan: 6 })
+    for (const t of ['Код номенклатури', 'Сума, грн.', 'Потребує ремонту', 'Не вистачає', 'Контрольне число']) expect(hd.some((p) => p.cell.text === t), t).toBe(true)
+  })
+  it('інформаційна таблиця: підстава «списання», кому ФЕС, ПММ (А4240), від кого в/ч А1446 / ПММ', () => {
+    const text = (m.infoRows ?? []).flat().map((c) => c.text)
+    for (const t of ['Ознака інформації', '.000', '.001', '.002', '.003', '.005', '.032', '.045', '.046', 'списання', 'ФЕС, ПММ (військова частина А4240)', 'в/ч А1446', 'ПММ', 'підрозділ', 'служба']) expect(text, t).toContain(t)
+    for (const row of m.infoRows ?? []) expect(row.reduce((a, c) => a + (c.colSpan ?? 1), 0)).toBe(24)
+  })
+  it('підписи з лінією і підписом під нею; пояснення дослівно', () => {
+    expect(m.signCaption).toBe('(посада, військове звання, підпис, прізвище)')
+    expect(m.signatures.map((x) => x.heading ?? '')).toEqual(['', '', '', 'ПОГОДЖЕНО:'])
+    expect(m.after[0].text.startsWith('Пояснення')).toBe(true)
   })
 })

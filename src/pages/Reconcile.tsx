@@ -1,6 +1,7 @@
 import { Link, useParams } from 'react-router'
 import { useRefs } from '../auth/Refs.tsx'
 import DocumentsPanel from '../components/DocumentsPanel.tsx'
+import FuelKgCard from '../components/FuelKgCard.tsx'
 import { Card, ErrorText, fmt, num, Scroll, tbl, td, th, thR } from '../components/ui.tsx'
 import { useAsync } from '../hooks/useAsync.ts'
 import { aggregateByFuel, buildVehicleFuelRows, reconcileReceipts, validatePeriod, vehicleOdometers } from '../lib/calc/index.ts'
@@ -9,7 +10,7 @@ import { getPeriod, getSettings, listBalances, listFuelKg, listPeriodVehicles, l
 export default function Reconcile() {
   const { id = '' } = useParams()
   const { vehicles, fuels, vehicleFuels } = useRefs()
-  const { data, error } = useAsync(async () => {
+  const { data, error, reload } = useAsync(async () => {
     const [bal, rec, wb, period, settings, pv, fuelKg, carry] = await Promise.all([listBalances(id), listReceipts(id), listWaybills(id), getPeriod(id), getSettings(), listPeriodVehicles(id), listFuelKg(id), loadCarryCheck(id)])
     return { bal, rec, wb, period, settings, pv, fuelKg, carry }
   }, [id])
@@ -59,6 +60,14 @@ export default function Reconcile() {
           <p className="mt-2 text-sm">Документи можна завантажити, але перевірте цифри. <Link className="font-semibold text-accent underline" to="../balances">Відкрити «Залишки на початок»</Link></p>
         </div>
       )}
+
+      <FuelKgCard
+        periodId={id} fuels={fuels} receipts={data.rec} fuelKg={data.fuelKg} onChanged={reload}
+        litres={new Map(totals.map((t) => [t.fuelTypeId, {
+          opening: t.opening, received: t.received, used: t.used,
+          byAggregates: rows.filter((r) => r.fuelTypeId === t.fuelTypeId && vehicles.find((v) => v.id === r.vehicleId)?.is_generator).reduce((a, r) => a + r.used, 0),
+        }]))}
+      />
 
       <DocumentsPanel
         blocked={issues.length > 0 || rows.length === 0}

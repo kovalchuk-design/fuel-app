@@ -1,7 +1,7 @@
 /** Єдина модель табличного документа: з неї рендеряться xlsx, docx та PDF. */
 export type Align = 'left' | 'center' | 'right'
 
-export interface DCell { text: string; colSpan?: number; rowSpan?: number; align?: Align; bold?: boolean }
+export interface DCell { text: string; colSpan?: number; rowSpan?: number; align?: Align; bold?: boolean; /** Текст читається знизу вгору (вузькі колонки заголовка, як у вихідній формі). */ vertical?: boolean }
 export interface TextLine { text: string; align?: Align; bold?: boolean; size?: number }
 export interface Signature { heading?: string; title: string; rank: string; name: string }
 
@@ -17,6 +17,14 @@ export interface DocModel {
   bodyAlign: Align[]
   after: TextLine[]
   signatures: Signature[]
+  /** Розмір шрифту таблиці, пт (за замовчуванням 9; для форм із великою кількістю колонок менший). */
+  fontSize?: number
+  /** Інформаційна таблиця над основною (по тій самій сітці колонок), без повторення на сторінках. */
+  infoRows?: DCell[][]
+  /** Висота рядка заголовка з вертикальним текстом, пт. */
+  verticalHeaderHeight?: number
+  /** Підпис під лінією підписанта: «(посада, військове звання, підпис, прізвище)». Якщо задано, під кожним підписом лінія й цей напис. */
+  signCaption?: string
 }
 
 export interface Placed { row: number; col: number; rowSpan: number; colSpan: number; cell: DCell }

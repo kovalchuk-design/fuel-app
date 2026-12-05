@@ -4,7 +4,7 @@ export interface PdfFonts { regular: Uint8Array; bold: Uint8Array }
 
 /** PDF у браузері: pdf-lib + Liberation Serif (кирилиця), A4 альбомна, шапка таблиці повторюється на сторінках. */
 export async function renderPdf(m: DocModel, fonts: PdfFonts): Promise<Blob> {
-  const { PDFDocument, rgb } = await import('pdf-lib')
+  const { PDFDocument, rgb, degrees } = await import('pdf-lib')
   const fontkit = (await import('@pdf-lib/fontkit')).default
   const pdf = await PDFDocument.create()
   pdf.registerFontkit(fontkit)
@@ -57,20 +57,20 @@ export async function renderPdf(m: DocModel, fonts: PdfFonts): Promise<Blob> {
     }
   }
 
-  const SIZE = 8.5, LH = 10, PAD = 2.5
+  const SIZE = m.fontSize ? m.fontSize - 0.5 : 8.5, LH = SIZE * 1.18, PAD = 2.5
+  const VH = m.verticalHeaderHeight ?? 0
   const cellLines = (c: DCell, w: number, isBold: boolean) => wrap(c.text, isBold ? bold : reg, SIZE, w - 2 * PAD)
 
   const drawHeader = () => {
     const placed = placeCells(m.header, m.colWidths.length)
     const hs = m.header.map(() => LH + 2 * PAD)
-    for (const p of placed) {
+    const needOf = (p: (typeof placed)[number]) => {
       const w = xs[p.col + p.colSpan] - xs[p.col]
-      const need = cellLines(p.cell, w, p.cell.bold !== false).length * LH + 2 * PAD
-      if (p.rowSpan === 1) hs[p.row] = Math.max(hs[p.row], need)
+      return p.cell.vertical ? Math.max(VH, 0) : cellLines(p.cell, w, p.cell.bold !== false).length * LH + 2 * PAD
     }
+    for (const p of placed) if (p.rowSpan === 1) hs[p.row] = Math.max(hs[p.row], needOf(p))
     for (const p of placed) {
-      const w = xs[p.col + p.colSpan] - xs[p.col]
-      const need = cellLines(p.cell, w, p.cell.bold !== false).length * LH + 2 * PAD
+      const need = needOf(p)
       const have = hs.slice(p.row, p.row + p.rowSpan).reduce((a, b) => a + b, 0)
       if (need > have) hs[p.row + p.rowSpan - 1] += need - have
     }
@@ -83,6 +83,16 @@ export async function renderPdf(m: DocModel, fonts: PdfFonts): Promise<Blob> {
       page.drawRectangle({ x: x0, y: top - h, width: w, height: h, borderColor: black, borderWidth: 0.6 })
       const hbold = p.cell.bold !== false
       const hfont = hbold ? bold : reg
+      if (p.cell.vertical) {
+        // Текст читається знизу вгору; рядки йдуть зліва направо, весь блок по центру клітинки.
+        const vl = wrap(p.cell.text, hfont, SIZE, h - 2 * PAD)
+        const left0 = x0 + (w - vl.length * LH) / 2
+        vl.forEach((ln, i) => {
+          const tw = hfont.widthOfTextAtSize(ln, SIZE)
+          page.drawText(ln, { x: left0 + i * LH + LH / 2 + SIZE * 0.25, y: top - h + (h - tw) / 2, size: SIZE, font: hfont, color: black, rotate: degrees(90) })
+        })
+        continue
+      }
       const lines = cellLines(p.cell, w, hbold)
       let ty = top - (h - lines.length * LH) / 2 - SIZE
       for (const ln of lines) {
@@ -93,8 +103,28 @@ export async function renderPdf(m: DocModel, fonts: PdfFonts): Promise<Blob> {
     y -= total
   }
 
+  const drawInfo = () => {
+    if (!m.infoRows?.length) return
+    const placed = placeCells(m.infoRows, m.colWidths.length)
+    const hs = m.infoRows.map(() => LH + 2 * PAD)
+    for (const p of placed) hs[p.row] = Math.max(hs[p.row], cellLines(p.cell, xs[p.col + p.colSpan] - xs[p.col], p.row === 0).length * LH + 2 * PAD)
+    const tot = hs.reduce((a, b) => a + b, 0)
+    ensure(tot + 60)
+    const tops = hs.reduce<number[]>((acc, h) => [...acc, acc[acc.length - 1] - h], [y])
+    for (const p of placed) {
+      const x0 = ML + xs[p.col], w = xs[p.col + p.colSpan] - xs[p.col], top = tops[p.row], h = hs[p.row]
+      page.drawRectangle({ x: x0, y: top - h, width: w, height: h, borderColor: black, borderWidth: 0.6 })
+      const font = p.row === 0 ? bold : reg
+      const ls = cellLines(p.cell, w, p.row === 0)
+      let ty = top - (h - ls.length * LH) / 2 - SIZE
+      for (const ln of ls) { page.drawText(ln, { x: x0 + textX('center', 0, w, font.widthOfTextAtSize(ln, SIZE)), y: ty, size: SIZE, font, color: black }); ty -= LH }
+    }
+    y -= tot + 6
+  }
+
   drawLines(m.before)
   y -= 6
+  drawInfo()
   drawHeader()
 
   // Тіло: клітинки з rowSpan малюються разом із усією групою рядків, а групу не розривають між сторінками.
@@ -139,13 +169,19 @@ export async function renderPdf(m: DocModel, fonts: PdfFonts): Promise<Blob> {
   y -= 8
   for (const s of m.signatures) {
     const tl = wrap(s.title, reg, 10, CW * 0.52)
-    const need = tl.length * 12 + (s.heading ? 14 : 0) + 10
+    const need = tl.length * 12 + (s.heading ? 14 : 0) + (m.signCaption ? 22 : 10)
     ensure(need)
     if (s.heading) { page.drawText(s.heading, { x: ML, y: y - 10, size: 10, font: bold, color: black }); y -= 14 }
     tl.forEach((ln, i) => page.drawText(ln, { x: ML, y: y - 10 - i * 12, size: 10, font: reg, color: black }))
     page.drawText(s.rank, { x: ML + CW * 0.58, y: y - 10, size: 10, font: reg, color: black })
     page.drawText(s.name, { x: ML + CW - reg.widthOfTextAtSize(s.name, 10), y: y - 10, size: 10, font: reg, color: black })
-    y -= tl.length * 12 + 10
+    if (m.signCaption) {
+      const ly = y - tl.length * 12 - 1
+      page.drawLine({ start: { x: ML, y: ly }, end: { x: ML + CW, y: ly }, thickness: 0.5, color: black })
+      const cw = reg.widthOfTextAtSize(m.signCaption, 7)
+      page.drawText(m.signCaption, { x: ML + CW * 0.58 + (CW * 0.42 - cw) / 2, y: ly - 8, size: 7, font: reg, color: black })
+      y -= tl.length * 12 + 16
+    } else y -= tl.length * 12 + 10
   }
 
   const bytes = await pdf.save()

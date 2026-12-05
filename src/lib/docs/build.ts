@@ -1,5 +1,6 @@
-import { aggregateByFuel, buildVehicleFuelRows, round2, vehicleOdometers, type VehicleFuelRow } from '../calc/index.ts'
+import { aggregateByFuel, buildVehicleFuelRows, fuelKgClosing, fuelKgUsed, round2, vehicleOdometers, type VehicleFuelRow } from '../calc/index.ts'
 import type { BalanceRow, FuelType, Period, PeriodFuelKg, PeriodVehicle, ReceiptRow, Vehicle, VehicleFuel, WaybillRow } from '../db.ts'
+import { controlNumberText } from '../words.ts'
 import { cell, withNumbers, type DCell, type DocModel, type Signature } from './model.ts'
 
 export interface SignatoryDef { title: string; rank: string; name: string }
@@ -223,65 +224,111 @@ export function buildVidomist(inp: ReportInput): DocModel {
   return model
 }
 
-/** Донесення про наявність та проходження матеріальних засобів (Додаток 17). */
+/** Позиції, що не змінюються з місяця в місяць (друга сторінка Донесення): масла й рідини, л / кг. */
+export const STATIC_MATERIALS = [
+  { name: 'Олива РЖ', liters: 5, kg: 4.5 },
+  { name: 'ГТЖ-22М', liters: 7.5, kg: 7.5 },
+  { name: 'Антифриз М - 40', liters: 0, kg: 0 },
+  { name: 'Тосол А - 40', liters: 0, kg: 0 },
+  { name: 'М10Г2К', liters: 0, kg: 0 },
+  { name: 'М6з 10В', liters: 0, kg: 0 },
+] as const
+
+/** Порядок пального в Донесенні (як у формі): спершу А-80 ДЗ, потім А-80, бензини, дизель. */
+const DON_ORDER = ['А-80 ДЗ', 'А-80', 'А-80 Євро 4 Е0', 'А-92 Євро 5 Е0', 'А-95 Євро 5 Е0', 'ДП-З Євро 5 В5', 'ДП-Л Євро 5 В5', 'ДП-Л Євро 5 В0', 'ДП-Л Євро 5 В0 (ДТ.Е К5 сорт Е)', 'ДП-Артика Євро 5 В0']
+const donName = (name: string) => (name.startsWith('А-80') ? `Бензин ${name}` : name)
+
+// Формати чисел як у формі: 151,0 / 516,70; у колонках деталізації цілі без «,0».
+const dec = (v: number | null | undefined) => (v == null ? '' : Number.isInteger(v) ? `${v},0` : round2(v).toFixed(2).replace('.', ','))
+const plain = (v: number | null | undefined) => (v == null ? '' : Number.isInteger(v) ? String(v) : round2(v).toFixed(2).replace('.', ','))
+const fix2 = (v: number) => round2(v).toFixed(2).replace('.', ',')
+
+/**
+ * Донесення про наявність та проходження матеріальних засобів (Додаток 17): 24 колонки за вихідною формою.
+ * Сторінка 1: пальне (по два рядки: л і кг), сторінка 2: масла й рідини (сталі позиції), «Контрольне число» в кінці таблиці.
+ */
 export function buildDonesennya(inp: ReportInput): DocModel {
   const { rows, totals } = computed(inp)
   const gen = new Set(inp.vehicles.filter((v) => v.is_generator).map((v) => v.id))
-  const fo = fOrder(inp)
+  const rank = (f: FuelType) => { const i = DON_ORDER.indexOf(f.name); return i >= 0 ? i : 100 + f.sort }
+  const kgByFuel = new Map(inp.fuelKg.map((k) => [k.fuel_type_id, k]))
   const body: DCell[][] = []
   let no = 0
-  // Кілограми — окремий облік, не густина × літри: початок вводиться вручну, «прибуло» — з надходжень,
-  // «вибуло» порожнє, залишок на кінець показується лише там, де руху не було (тоді він дорівнює початку).
-  const kgOpen = new Map(inp.fuelKg.map((k) => [k.fuel_type_id, k.kg_open]))
-  const blank = (v: number | null | undefined) => (v == null ? '' : n(v))
-  for (const t of [...totals].sort((a, b) => fo.get(a.fuelTypeId)! - fo.get(b.fuelTypeId)!)) {
-    if (!(t.opening || t.received || t.used || t.closing)) continue
-    const fid = t.fuelTypeId
-    const byWaybill = round2(rows.filter((r) => r.fuelTypeId === fid && !gen.has(r.vehicleId)).reduce((a, r) => a + r.used, 0))
-    const byAgg = round2(t.used - byWaybill)
-    const recKgs = inp.receipts.filter((r) => r.fuel_type_id === fid && r.kg != null)
-    const recKg = recKgs.length ? round2(recKgs.reduce((a, r) => a + (r.kg ?? 0), 0)) : null
-    const moved = t.received !== 0 || t.used !== 0
+  const blank = (n: number) => Array.from({ length: n }, () => cell(''))
+
+  const list = totals.map((t) => ({ t, f: inp.fuels.find((x) => x.id === t.fuelTypeId)! }))
+    .filter(({ t, f }) => f && f.kind === 'fuel' && (t.opening || t.received || t.used || t.closing))
+    .sort((a, b) => rank(a.f) - rank(b.f))
+
+  for (const { t, f } of list) {
     no++
-    body.push([
-      cell(no, { rowSpan: 2 }), cell(fname(inp, fid), { rowSpan: 2 }), cell('л'), cell(nz(t.opening)), cell(nz(t.received)), cell(nz(byWaybill)), cell(nz(byAgg)), cell(nz(t.used)),
-      cell(nz(t.closing)), cell(nz(t.used)), cell('0'), cell('0'),
-    ])
-    body.push([
-      cell('кг'), cell(blank(kgOpen.get(fid))), cell(blank(recKg)), cell(''), cell(''), cell(''),
-      cell(moved ? '' : blank(kgOpen.get(fid))), cell(''), cell(''), cell(''),
-    ])
+    const byWaybill = round2(rows.filter((r) => r.fuelTypeId === f.id && !gen.has(r.vehicleId)).reduce((a, r) => a + r.used, 0))
+    const byAgg = round2(t.used - byWaybill)
+    const moved = t.received !== 0 || t.used !== 0
+    const k = kgByFuel.get(f.id)
+    const recs = inp.receipts.filter((r) => r.fuel_type_id === f.id && r.kg != null)
+    const recKg = recs.length ? round2(recs.reduce((a, r) => a + (r.kg ?? 0), 0)) : null
+    const kgIn = { open: k?.kg_open ?? null, received: recKg, usedWaybills: k?.kg_used_waybills ?? null, usedAggregates: k?.kg_used_aggregates ?? null, moved }
+    const kgUsed = fuelKgUsed(kgIn)
+    const kgClose = fuelKgClosing(kgIn)
+    // Колонки 5…24 для рядка «л»: 5 | 6 початок | 7 з складу | 8 | 9 | 10 усього прибуло | 11 сума | 12 шляхові | 13 | 14 агрегати | 15 | 16 усього вибуло | 17 сума | 18 кінець | 19…24
+    const row = (open: string, recv: string, recvTot: string, wb: string, agg: string, used: string, close: string): DCell[] => [
+      cell(''), cell(open), cell(recv), cell(''), cell(''), cell(recvTot), cell(''), cell(wb), cell(''), cell(agg), cell(''), cell(used), cell(''), cell(close), ...blank(6),
+    ]
+    body.push([cell(no, { rowSpan: 2 }), cell(donName(f.name), { rowSpan: 2, align: 'left' }), cell('', { rowSpan: 2 }), cell('л'),
+      ...row(dec(t.opening), t.received > 0 ? plain(t.received) : '', t.received > 0 ? dec(t.received) : '', byWaybill > 0 ? plain(byWaybill) : '', byAgg > 0 ? dec(byAgg) : '', t.used > 0 ? dec(t.used) : '', dec(t.closing))])
+    body.push([cell('кг'),
+      ...row(dec(kgIn.open), plain(recKg), dec(recKg), plain(kgIn.usedWaybills), dec(kgIn.usedAggregates), dec(kgUsed), dec(kgClose))])
   }
+
+  // Сторінка 2: сталі позиції (масла, рідини), цифри не змінюються.
+  STATIC_MATERIALS.forEach((m, i) => {
+    const n = list.length + 1 + i
+    const mat = (v: number) => [cell(''), cell(fix2(v)), cell(''), cell(''), cell(''), cell('0,0'), cell(''), cell(''), cell(''), cell(''), cell(''), cell('0,0'), cell(''), cell(fix2(v)), ...blank(6)]
+    body.push([cell(n, { rowSpan: 2 }), cell(m.name, { rowSpan: 2, align: 'left' }), cell('', { rowSpan: 2 }), cell('л'), ...mat(m.liters)])
+    body.push([cell('кг'), ...mat(m.kg)])
+  })
+  const totalNo = list.length + STATIC_MATERIALS.length
+  body.push([cell('Контрольне число', { colSpan: 2, align: 'left' }), cell(controlNumberText(totalNo), { colSpan: 22, align: 'left' })])
+
   const s = inp.settings.signatories
-  const h = (t: string, o: Partial<DCell> = {}) => cell(t, { bold: true, align: 'center', ...o })
+  const v = (t: string, o: Partial<DCell> = {}) => cell(t, { bold: true, align: 'center', vertical: true, ...o })
+  const hh = (t: string, o: Partial<DCell> = {}) => cell(t, { bold: true, align: 'center', ...o })
+  const info = (t: string, span: number, o: Partial<DCell> = {}) => cell(t, { colSpan: span, ...o })
   const model: DocModel = {
     id: 'donesennya',
     fileName: `Донесення ${dmy(inp.period.date_from)}-${dmy(inp.period.date_to)}`,
-    colWidths: [4.5, 21, 5, 7.5, 7.5, 8, 8.5, 6, 7.5, 8.5, 7, 9],
+    fontSize: 8,
+    verticalHeaderHeight: 108,
+    // 24 колонки: №, найменування, код, од., (5), початок, прибуло (7–11), вибуло (12–17), кінець, норма, економія, перевитрата, ремонт, не вистачає, контрольне
+    colWidths: [3.4, 21, 3.4, 3.2, 1.6, 5.6, 4.6, 1.8, 1.8, 4.8, 3.6, 5, 2.5, 5.2, 2.5, 4.8, 3.6, 5.6, 5.4, 4.6, 5.2, 4.8, 4.6, 5],
     before: [
       { text: 'Додаток 17', align: 'right', size: 9 },
       { text: 'до Інструкції з обліку військового майна у Збройних Силах України (пункт 13 розділу ІV)', align: 'right', size: 9 },
       { text: 'Д О Н Е С Е Н Н Я   №', align: 'center', bold: true, size: 13 },
       { text: 'про наявність та проходження матеріальних засобів', align: 'center', size: 11 },
       { text: `за в/ч ${inp.settings.unit_code} в період ${period(inp.period)}`, align: 'center', size: 11 },
-      { text: `Підстава (мета) операції: списання.  Кому: ФЕС, ПММ (військова частина ${inp.settings.supplier_unit_code}).  Від кого: в/ч ${inp.settings.unit_code}, служба ПММ`, align: 'left', size: 9 },
+    ],
+    infoRows: [
+      [info('Ознака інформації', 2), info('Реєстраційний №', 4), info('№ аркуша', 3), info('Код документа', 2), info('№ документа', 2), info('Дата документа', 2),
+        info('Підстава (мета) операції', 2), info('Кому (служба, орган управління)', 3), info('Від кого', 4)],
+      [info('.000', 2), info('.001', 4), info('.002', 3), info('.003', 2), info('.005', 2), info('.032', 2), info('.045', 2), info('.046', 3), info('підрозділ', 2), info('служба', 2)],
+      [info('-', 2), info('', 4), info('', 3), info('-', 2), info('', 2), info('', 2), info('списання', 2),
+        info(`ФЕС, ПММ (військова частина ${inp.settings.supplier_unit_code})`, 3), info(`в/ч ${inp.settings.unit_code}`, 2), info('ПММ', 2)],
     ],
     header: [
-      [h('№ з/п', { rowSpan: 2 }), h('Найменування військового майна', { rowSpan: 2 }), h('Од. виміру', { rowSpan: 2 }),
-        h(`Становить на ${dmy(inp.period.date_from)}`, { rowSpan: 2 }), h(`Прибуло зі складу в/ч ${inp.settings.supplier_unit_code}`, { rowSpan: 2 }),
-        h('Вибуло', { colSpan: 3 }), h(`Становить на ${dmy(inp.period.date_to)}`, { rowSpan: 2 }),
-        h('Належить використати за нормою', { rowSpan: 2 }), h('Економія', { rowSpan: 2 }), h('Перевитрата', { rowSpan: 2 })],
-      [h('По шляхових листах'), h('По робочих листах агрегатів'), h('Усього')],
+      [hh('№ з/п', { rowSpan: 2 }), hh('Найменування військового майна', { rowSpan: 2 }), v('Код номенклатури', { rowSpan: 2 }), v('Одиниця виміру', { rowSpan: 2 }), v('', { rowSpan: 2 }),
+        v(`Становить на ${dmy(inp.period.date_from)}`, { rowSpan: 2 }), hh('Прибуло', { colSpan: 5 }), hh('Вибуло', { colSpan: 6 }),
+        v(`Становить на ${dmy(inp.period.date_to)}`, { rowSpan: 2 }), v('Належить використати за нормою', { rowSpan: 2 }), v('Економія', { rowSpan: 2 }), v('Перевитрата', { rowSpan: 2 }),
+        v('Потребує ремонту', { rowSpan: 2 }), v('Не вистачає', { rowSpan: 2 }), v('Контрольне число', { rowSpan: 2 })],
+      [v(`Зі складу частини в/ч ${inp.settings.supplier_unit_code}`), v(''), v(''), v('Усього'), v('Сума, грн.'),
+        v('Витрата по шляхових листах'), v(''), v('Витрата по робочих листах агрегата'), v(''), v('Усього'), v('Сума, грн.')],
     ],
     body,
-    bodyAlign: ['center', 'left', 'center', 'center', 'center', 'center', 'center', 'center', 'center', 'center', 'center', 'center'],
-    after: [
-      { text: `Контрольне число: ${no} (порядкових номерів)`, align: 'left', size: 9, bold: true },
-      { text: `Пояснення: ${inp.settings.explanation ?? ''}`, align: 'left', size: 9 },
-    ],
-    signatures: [
-      ...sig(s.commander), ...sig(s.supply), ...sig(s.logistics), ...sig(s.pmm, 'ПОГОДЖЕНО:'),
-    ],
+    bodyAlign: Array.from({ length: 24 }, (_, i) => (i === 1 ? 'left' : 'center')),
+    after: [{ text: `Пояснення  ${inp.settings.explanation ?? ''}`, align: 'left', size: 9 }],
+    signCaption: '(посада, військове звання, підпис, прізвище)',
+    signatures: [...sig(s.commander), ...sig(s.supply), ...sig(s.logistics), ...sig(s.pmm, 'ПОГОДЖЕНО:')],
   }
   model.header = withNumbers(model.header, model.colWidths.length)
   return model
