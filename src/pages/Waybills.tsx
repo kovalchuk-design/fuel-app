@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { useParams } from 'react-router'
 import { useRefs } from '../auth/Refs.tsx'
-import { Button, Card, DeleteX, Empty, ErrorText, Field, fmt, inputCls, Modal, num, Scroll, tbl, td, th, thR } from '../components/ui.tsx'
+import { Button, Card, DeleteX, Empty, EditBtn, ErrorText, Field, fmt, inputCls, Modal, num, Scroll, tbl, td, th, thR } from '../components/ui.tsx'
 import { usePeriodClosed } from '../hooks/usePeriodClosed.ts'
 import { useAsync } from '../hooks/useAsync.ts'
-import { deleteRow, insertRow, listPeriodVehicles, listWaybills } from '../lib/db.ts'
+import { deleteRow, insertRow, listPeriodVehicles, listWaybills, updateRow, type WaybillRow } from '../lib/db.ts'
 
 export default function Waybills() {
   const { id = '' } = useParams()
@@ -15,6 +15,7 @@ export default function Waybills() {
 
   const [filterId, setFilterId] = useState('')
   const [open, setOpen] = useState(false)
+  const [editId, setEditId] = useState<string | null>(null)
   const [vehicleId, setVehicleId] = useState('')
   const [fuel, setFuel] = useState('')
   const [numr, setNum] = useState('')
@@ -39,8 +40,17 @@ export default function Waybills() {
     setOdoS(start != null ? String(start) : ''); setOdoE('')
   }
 
+  /** Редагування: та сама форма, поля заповнені значеннями листа; спідометр не перераховується автоматично. */
+  function openEdit(w: WaybillRow) {
+    setErr(null); setAdded(null); setEditId(w.id)
+    setVehicleId(w.vehicle_id); setFuel(w.fuel_type_id); setNum(w.number ?? '')
+    setUsed(String(w.liters_used)); setRecv(String(w.liters_received))
+    setOdoS(w.odometer_start != null ? String(w.odometer_start) : ''); setOdoE(w.odometer_end != null ? String(w.odometer_end) : '')
+    setOpen(true)
+  }
+
   function openForm() {
-    setErr(null); setAdded(null)
+    setErr(null); setAdded(null); setEditId(null); setNum(''); setUsed(''); setRecv('')
     if (filterId) pickVehicle(filterId); else { setVehicleId(''); setFuel(''); setOdoS(''); setOdoE('') }
     setOpen(true)
   }
@@ -48,11 +58,17 @@ export default function Waybills() {
   async function add(e: FormEvent) {
     e.preventDefault()
     try {
-      await insertRow('waybills', {
-        period_id: id, vehicle_id: vehicleId, fuel_type_id: fuel, number: numr || null,
+      const row = {
+        vehicle_id: vehicleId, fuel_type_id: fuel, number: numr || null,
         liters_used: Number(used || 0), liters_received: Number(recv || 0),
         odometer_start: odoS ? Number(odoS) : null, odometer_end: odoE ? Number(odoE) : null,
-      })
+      }
+      if (editId) {
+        await updateRow('waybills', editId, row)
+        setOpen(false); setEditId(null); setErr(null); await reload()
+        return
+      }
+      await insertRow('waybills', { period_id: id, ...row })
       setAdded(`Додано: ${vehicle?.name}, ${fuelName(fuel)}`)
       setNum(''); setUsed(''); setRecv(''); setErr(null)
       if (odoE) setOdoS(odoE)
@@ -82,7 +98,7 @@ export default function Waybills() {
               <thead>
                 <tr>
                   <th className={th}>Техніка</th><th className={th}>Пальне</th><th className={th}>№ листа</th>
-                  <th className={thR}>Отримано, л</th><th className={thR}>Використано, л</th><th className={thR}>Спідометр, км</th><th className={`${th} w-12`} />
+                  <th className={thR}>Отримано, л</th><th className={thR}>Використано, л</th><th className={thR}>Спідометр, км</th><th className={`${th} w-20`} />
                 </tr>
               </thead>
               <tbody>
@@ -94,7 +110,7 @@ export default function Waybills() {
                     <td className={num}>{fmt(w.liters_received)}</td>
                     <td className={num}>{fmt(w.liters_used)}</td>
                     <td className={`${num} whitespace-nowrap text-muted`}>{w.odometer_start != null ? `${w.odometer_start} → ${w.odometer_end ?? '?'}` : '–'}</td>
-                    <td className="px-2 text-right"><DeleteX label="Видалити лист" onClick={async () => { await deleteRow('waybills', w.id); await reload() }} /></td>
+                    <td className="whitespace-nowrap px-2 text-right"><EditBtn label="Редагувати лист" onClick={() => openEdit(w)} /><DeleteX label="Видалити лист" onClick={async () => { await deleteRow('waybills', w.id); await reload() }} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -104,10 +120,10 @@ export default function Waybills() {
       </Card>
 
       {open && (
-        <Modal title="Додати шляховий лист" onClose={() => setOpen(false)}>
+        <Modal title={editId ? 'Редагувати шляховий лист' : 'Додати шляховий лист'} onClose={() => { setOpen(false); setEditId(null) }}>
           <form onSubmit={add} className="flex flex-col gap-3.5">
             <label className="flex flex-col gap-1 text-sm font-semibold">Техніка
-              <select required autoFocus className={`${inputCls} font-normal`} value={vehicleId} onChange={(e) => pickVehicle(e.target.value)}>
+              <select required autoFocus className={`${inputCls} font-normal`} value={vehicleId} onChange={(e) => (editId ? (setVehicleId(e.target.value), setFuel('')) : pickVehicle(e.target.value))}>
                 <option value="">Оберіть</option>
                 {vehicles.map((v) => <option key={v.id} value={v.id}>{v.seq}. {v.name} ({v.military_number})</option>)}
               </select>
@@ -134,8 +150,8 @@ export default function Waybills() {
             {err && <ErrorText>{err}</ErrorText>}
             {added && <p role="status" className="rounded-md bg-accent-soft px-3 py-2 text-sm text-accent">{added}</p>}
             <div className="flex justify-end gap-2 pt-1">
-              <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Готово</Button>
-              <Button>Додати лист</Button>
+              <Button type="button" variant="ghost" onClick={() => { setOpen(false); setEditId(null) }}>{editId ? 'Скасувати' : 'Готово'}</Button>
+              <Button>{editId ? 'Зберегти' : 'Додати лист'}</Button>
             </div>
           </form>
         </Modal>

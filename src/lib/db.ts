@@ -61,6 +61,9 @@ export const saveFuelKg = async (row: Partial<PeriodFuelKg> & { period_id: strin
 export const insertRow = async (table: 'supplier_receipts' | 'waybills', row: Record<string, unknown>) =>
   unwrap(await supabase.from(table).insert(row).select())
 
+export const updateRow = async (table: 'supplier_receipts' | 'waybills', id: string, row: Record<string, unknown>) =>
+  unwrap(await supabase.from(table).update(row).eq('id', id).select())
+
 export const deleteRow = async (table: 'supplier_receipts' | 'waybills', id: string) =>
   unwrap(await supabase.from(table).delete().eq('id', id).select())
 

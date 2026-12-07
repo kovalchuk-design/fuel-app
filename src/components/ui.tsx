@@ -66,6 +66,19 @@ export function DeleteX({ label, onClick }: { label: string; onClick: () => void
   )
 }
 
+export function EditBtn({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button" aria-label={label} title={label} onClick={onClick}
+      className="grid size-8 place-items-center rounded-md text-muted opacity-0 transition-opacity hover:bg-stripe hover:text-ink focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+    >
+      <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M2.5 13.5l.7-3L10.8 3a1.4 1.4 0 012 2l-7.6 7.6-2.7.9zM9.5 4.3l2.2 2.2" />
+      </svg>
+    </button>
+  )
+}
+
 /** Модальне підтвердження небезпечної дії (замість браузерного confirm). Esc або клік поза вікном скасовують. */
 export function ConfirmDialog({ title, message, confirmLabel = 'Видалити', onConfirm, onCancel }: {
   title: string; message: string; confirmLabel?: string; onConfirm: () => void; onCancel: () => void
