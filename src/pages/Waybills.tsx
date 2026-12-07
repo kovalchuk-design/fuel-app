@@ -110,7 +110,7 @@ export default function Waybills() {
                     <td className={num}>{fmt(w.liters_received)}</td>
                     <td className={num}>{fmt(w.liters_used)}</td>
                     <td className={`${num} whitespace-nowrap text-muted`}>{w.odometer_start != null ? `${w.odometer_start} → ${w.odometer_end ?? '?'}` : '–'}</td>
-                    <td className="whitespace-nowrap px-2 text-right"><EditBtn label="Редагувати лист" onClick={() => openEdit(w)} /><DeleteX label="Видалити лист" onClick={async () => { await deleteRow('waybills', w.id); await reload() }} /></td>
+                    <td className="px-2"><div className="flex justify-end"><EditBtn label="Редагувати лист" onClick={() => openEdit(w)} /><DeleteX label="Видалити лист" onClick={async () => { await deleteRow('waybills', w.id); await reload() }} /></div></td>
                   </tr>
                 ))}
               </tbody>
