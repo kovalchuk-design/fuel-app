@@ -1,10 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { useParams } from 'react-router'
 import { useRefs } from '../auth/Refs.tsx'
-import { Button, Card, DeleteX, Empty, ErrorText, Field, fmt, inputCls, num, Scroll, tbl, td, th, thR } from '../components/ui.tsx'
+import { Button, Card, DeleteX, Empty, EditBtn, ErrorText, Field, fmt, inputCls, Modal, num, Scroll, tbl, td, th, thR } from '../components/ui.tsx'
 import { usePeriodClosed } from '../hooks/usePeriodClosed.ts'
 import { useAsync } from '../hooks/useAsync.ts'
-import { deleteRow, insertRow, listReceipts } from '../lib/db.ts'
+import { deleteRow, insertRow, listReceipts, updateRow, type ReceiptRow } from '../lib/db.ts'
 
 export default function Receipts() {
   const { id = '' } = useParams()
@@ -16,16 +16,47 @@ export default function Receipts() {
   const [kg, setKg] = useState('')
   const [doc, setDoc] = useState('')
   const [err, setErr] = useState<string | null>(null)
+  const [editId, setEditId] = useState<string | null>(null)
   const name = (fid: string) => fuels.find((f) => f.id === fid)?.name ?? fid
   const totalL = (data ?? []).reduce((a, r) => a + r.liters, 0)
 
+  function openEdit(r: ReceiptRow) {
+    setErr(null); setEditId(r.id)
+    setFuel(r.fuel_type_id); setLiters(String(r.liters)); setKg(r.kg != null ? String(r.kg) : ''); setDoc(r.doc_ref ?? '')
+  }
+  const closeEdit = () => { setEditId(null); setFuel(''); setLiters(''); setKg(''); setDoc(''); setErr(null) }
+
   async function add(e: FormEvent) {
     e.preventDefault()
+    const row = { fuel_type_id: fuel, liters: Number(liters), kg: kg ? Number(kg) : null, doc_ref: doc || null }
     try {
-      await insertRow('supplier_receipts', { period_id: id, fuel_type_id: fuel, liters: Number(liters), kg: kg ? Number(kg) : null, doc_ref: doc || null })
+      if (editId) { await updateRow('supplier_receipts', editId, row); closeEdit(); await reload(); return }
+      await insertRow('supplier_receipts', { period_id: id, ...row })
       setLiters(''); setKg(''); setDoc(''); setErr(null); await reload()
     } catch (x) { setErr((x as Error).message) }
   }
+
+  /** Одна й та сама форма: праворуч для додавання, у вікні для редагування. */
+  const form = (
+    <form onSubmit={add} className="flex flex-col gap-3.5">
+      <label className="flex flex-col gap-1 text-sm font-semibold">Вид пального
+        <select required className={`${inputCls} font-normal`} value={fuel} onChange={(e) => setFuel(e.target.value)}>
+          <option value="">Оберіть</option>
+          {fuels.filter((f) => f.kind === 'fuel').map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+        </select>
+      </label>
+      <Field label="Літри" type="number" step="0.01" min="0" required value={liters} onChange={(e) => setLiters(e.target.value)} />
+      <Field label="кг" hint="Лише для відображення в Донесенні" type="number" step="0.01" min="0" value={kg} onChange={(e) => setKg(e.target.value)} />
+      <Field label="№ роздавальної відомості" value={doc} onChange={(e) => setDoc(e.target.value)} />
+      {err && <ErrorText>{err}</ErrorText>}
+      {editId ? (
+        <div className="flex justify-end gap-2 pt-1">
+          <Button type="button" variant="ghost" onClick={closeEdit}>Скасувати</Button>
+          <Button>Зберегти</Button>
+        </div>
+      ) : <Button>Додати</Button>}
+    </form>
+  )
 
   return (
     <fieldset disabled={closed} className="contents">
@@ -43,7 +74,7 @@ export default function Receipts() {
                     <td className={num}>{fmt(r.liters)}</td>
                     <td className={`${num} text-muted`}>{fmt(r.kg)}</td>
                     <td className={td}>{r.doc_ref}</td>
-                    <td className="px-2 text-right"><DeleteX label="Видалити надходження" onClick={async () => { await deleteRow('supplier_receipts', r.id); await reload() }} /></td>
+                    <td className="px-2"><div className="flex justify-end"><EditBtn label="Редагувати надходження" onClick={() => openEdit(r)} /><DeleteX label="Видалити надходження" onClick={async () => { await deleteRow('supplier_receipts', r.id); await reload() }} /></div></td>
                   </tr>
                 ))}
               </tbody>
@@ -52,22 +83,9 @@ export default function Receipts() {
           </Scroll>
         )}
       </Card>
-      <Card title="Додати надходження">
-        <form onSubmit={add} className="flex flex-col gap-3.5">
-          <label className="flex flex-col gap-1 text-sm font-semibold">Вид пального
-            <select required className={`${inputCls} font-normal`} value={fuel} onChange={(e) => setFuel(e.target.value)}>
-              <option value="">Оберіть</option>
-              {fuels.filter((f) => f.kind === 'fuel').map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-            </select>
-          </label>
-          <Field label="Літри" type="number" step="0.01" min="0" required value={liters} onChange={(e) => setLiters(e.target.value)} />
-          <Field label="кг" hint="Лише для відображення в Донесенні" type="number" step="0.01" min="0" value={kg} onChange={(e) => setKg(e.target.value)} />
-          <Field label="№ роздавальної відомості" value={doc} onChange={(e) => setDoc(e.target.value)} />
-          {err && <ErrorText>{err}</ErrorText>}
-          <Button>Додати</Button>
-        </form>
-      </Card>
+      {!editId && <Card title="Додати надходження">{form}</Card>}
     </div>
+    {editId && <Modal title="Редагувати надходження" onClose={closeEdit}>{form}</Modal>}
     </fieldset>
   )
 }
