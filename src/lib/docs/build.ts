@@ -151,7 +151,7 @@ export function buildVidomist(inp: ReportInput): DocModel {
   const sections: { key: Key; match: (f: FuelType) => boolean; order: (a: FuelType, b: FuelType) => number }[] = [
     { key: 'a80', match: (f) => f.category === 'petrol' && f.name.startsWith('А-80'), order: (a, b) => a.sort - b.sort },
     // А-95 перед А-92, як у вихідній відомості
-    { key: 'a92_95', match: (f) => f.category === 'petrol' && !f.name.startsWith('А-80'), order: (a, b) => b.name.localeCompare(a.name) },
+    { key: 'a92_95', match: (f) => f.category === 'petrol' && !f.name.startsWith('А-80'), order: (a, b) => Number(a.name.startsWith('А-95') ? 0 : 1) - Number(b.name.startsWith('А-95') ? 0 : 1) || a.sort - b.sort },
     { key: 'diesel', match: (f) => f.category === 'diesel', order: (a, b) => a.sort - b.sort },
   ]
   const homeOf = (f: FuelType) => sections.find((sec) => sec.match(f))
@@ -235,7 +235,7 @@ export const STATIC_MATERIALS = [
 ] as const
 
 /** Порядок пального в Донесенні (як у формі): спершу А-80 ДЗ, потім А-80, бензини, дизель. */
-const DON_ORDER = ['А-80 ДЗ', 'А-80', 'А-80 Євро 4 Е0', 'А-92 Євро 5 Е0', 'А-95 Євро 5 Е0', 'ДП-З Євро 5 В5', 'ДП-Л Євро 5 В5', 'ДП-Л Євро 5 В0', 'ДП-Л Євро 5 В0 (ДТ.Е К5 сорт Е)', 'ДП-Артика Євро 5 В0']
+const DON_ORDER = ['А-80 ДЗ', 'А-80', 'А-80 Євро 4 Е0', 'А-92 Євро 5 Е0', 'А-95 Євро 5 Е0', 'А-95 Євро 5 Е10', 'ДП-З Євро 5 В5', 'ДП-Л Євро 5 В5', 'ДП-Л Євро 5 В0', 'ДП-Л Євро 5 В0 (ДТ.Е К5 сорт Е)', 'ДП-Артика Євро 5 В0']
 const donName = (name: string) => (name.startsWith('А-80') ? `Бензин ${name}` : name)
 
 // Формати чисел як у формі: 151,0 / 516,70; у колонках деталізації цілі без «,0».
