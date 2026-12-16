@@ -1,11 +1,11 @@
 name: Supabase keep-alive
 
 # Безкоштовний тариф Supabase призупиняє проєкти без активності ~7 днів.
-# Раз на 5 днів викликаємо легку функцію ping() через API (реальний запит до бази).
-# Інтервал за днями місяця (1, 6, 11, 16, 21, 26, 31): найдовша перерва — 5 днів.
+# Щодня викликаємо легку функцію ping() через API (реальний запит до бази).
+# Щоденний запуск: якщо одна спроба впаде, до паузи лишається ще кілька днів запасу.
 on:
   schedule:
-    - cron: '17 6 */5 * *'
+    - cron: '17 6 * * *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -27,8 +27,15 @@ jobs:
           if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_KEY" ]; then
             echo "::error::Не задано секрети VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY"; exit 1
           fi
-          resp=$(curl -sS --fail-with-body --retry 3 --retry-delay 15 --max-time 30 \
+          # --retry-all-errors: повторювати й на 5xx від Cloudflare (526 тощо), не лише на «тимчасових» кодах.
+          code=$(curl -sS --fail-with-body -o resp.txt -w '%{http_code}' --retry 4 --retry-all-errors --retry-delay 20 --max-time 30 \
             -X POST "$SUPABASE_URL/rest/v1/rpc/ping" \
             -H "apikey: $SUPABASE_KEY" -H "Authorization: Bearer $SUPABASE_KEY" \
-            -H "Content-Type: application/json" -d '{}')
-          echo "Supabase відповів: $resp"
+            -H "Content-Type: application/json" -d '{}') || true
+          code="${code: -3}"; code="${code:-000}"
+          echo "HTTP $code, Supabase відповів: $(head -c 500 resp.txt 2>/dev/null)"
+          case "$code" in
+            2??) ;;
+            *) echo "::error::Пінг не пройшов (HTTP $code). 540 — проєкт на паузі, 401 — недійсний ключ, 404 — немає функції ping()."
+               exit 1 ;;
+          esac
