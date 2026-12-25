@@ -3,7 +3,7 @@ import { monthName } from './months.ts'
 import { supabase } from './supabase.ts'
 
 
-export interface FuelType { id: string; name: string; kind: 'fuel' | 'lubricant'; category: 'petrol' | 'diesel' | 'lubricant'; sort: number }
+export interface FuelType { id: string; name: string; kind: 'fuel' | 'lubricant'; category: 'petrol' | 'diesel' | 'lubricant'; sort: number; since_year?: number | null; since_month?: number | null }
 export interface Vehicle { id: string; seq: number; name: string; vehicle_type: string | null; military_number: string | null; unit: string; is_generator: boolean; fuel_class: 'petrol' | 'diesel'; report_group: 'a80' | 'a92_95' | 'diesel' }
 export interface VehicleFuel { vehicle_id: string; fuel_type_id: string; position: number }
 export interface Period { id: string; date_from: string; date_to: string; label: string | null; report_year: number; report_month: number; status: 'draft' | 'closed' }
@@ -29,6 +29,12 @@ export async function loadRefs() {
   ])
   return { fuels: unwrap<FuelType[]>(fuels), vehicles: unwrap<Vehicle[]>(vehicles), vehicleFuels: unwrap<VehicleFuel[]>(vf) }
 }
+
+/** Додає вид пального з першим надходженням (одна транзакція в БД). */
+export const addFuelType = async (p: { periodId: string; name: string; category: 'petrol' | 'diesel'; liters: number; kg: number | null; docRef: string | null }) =>
+  unwrap<string>(await supabase.rpc('add_fuel_type', {
+    p_name: p.name, p_category: p.category, p_period_id: p.periodId, p_liters: p.liters, p_kg: p.kg, p_doc_ref: p.docRef,
+  }))
 
 export const listPeriods = async () =>
   unwrap<Period[]>(await supabase.from('periods').select('*').order('report_year', { ascending: false }).order('report_month', { ascending: false }))

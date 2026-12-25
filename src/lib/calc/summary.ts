@@ -1,13 +1,14 @@
 import { round2 } from './balance.ts'
 
-export interface FuelRef { id: string; name: string; kind: 'fuel' | 'lubricant'; sort: number }
+export interface FuelRef { id: string; name: string; kind: 'fuel' | 'lubricant'; sort: number; category?: 'petrol' | 'diesel' | 'lubricant' }
 export interface SummaryGroup { title: string; rows: { fuelTypeId: string; name: string; liters: number }[]; total: number }
 export interface FuelSummary { groups: SummaryGroup[]; total: number }
 
-/** Категорія пального за назвою: бензин (А-80, А-92, А-95…) або дизельне пальне (ДП-…); мастила окремо. */
-export function fuelCategory(f: Pick<FuelRef, 'name' | 'kind'>): string {
+/** Категорія пального з довідника (без неї за назвою): бензин (А-80, А-92, А-95…) або дизельне пальне (ДП-…); мастила окремо. */
+export function fuelCategory(f: Pick<FuelRef, 'name' | 'kind' | 'category'>): string {
   if (f.kind === 'lubricant') return 'Мастила'
-  return f.name.startsWith('А-') ? 'Бензин' : 'Дизельне пальне'
+  const petrol = f.category ? f.category === 'petrol' : f.name.startsWith('А-')
+  return petrol ? 'Бензин' : 'Дизельне пальне'
 }
 
 /** Зведення залишків по видах пального, згруповане за категоріями, із проміжними й загальним підсумком. */

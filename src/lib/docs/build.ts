@@ -250,7 +250,12 @@ const fix2 = (v: number) => round2(v).toFixed(2).replace('.', ',')
 export function buildDonesennya(inp: ReportInput): DocModel {
   const { rows, totals } = computed(inp)
   const gen = new Set(inp.vehicles.filter((v) => v.is_generator).map((v) => v.id))
-  const rank = (f: FuelType) => { const i = DON_ORDER.indexOf(f.name); return i >= 0 ? i : 100 + f.sort }
+  // Вид, доданий із застосунку, стає після свого типу: бензин після бензинів, дизель у кінці.
+  const afterPetrol = DON_ORDER.findIndex((name) => name.startsWith('ДП')) - 0.5
+  const rank = (f: FuelType) => {
+    const i = DON_ORDER.indexOf(f.name)
+    return i >= 0 ? i : (f.category === 'petrol' ? afterPetrol : DON_ORDER.length) + f.sort / 1000
+  }
   const kgByFuel = new Map(inp.fuelKg.map((k) => [k.fuel_type_id, k]))
   const body: DCell[][] = []
   let no = 0
