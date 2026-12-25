@@ -1,5 +1,7 @@
 import { NavLink, Outlet, useLocation, useParams } from 'react-router'
+import { RefsScope, useRefs } from '../auth/Refs.tsx'
 import { fmtDate } from '../components/ui.tsx'
+import { refsForPeriod } from '../lib/calc/index.ts'
 import { monthName } from '../lib/months.ts'
 import { useAsync } from '../hooks/useAsync.ts'
 import { getPeriod, listReceipts, listWaybills, loadCarryCheck } from '../lib/db.ts'
@@ -7,6 +9,7 @@ import { getPeriod, listReceipts, listWaybills, loadCarryCheck } from '../lib/db
 export default function PeriodLayout() {
   const { id = '' } = useParams()
   const { pathname } = useLocation()
+  const refs = useRefs()
   const { data, error, reload: refreshPeriod } = useAsync(() => getPeriod(id), [id])
   // Лічильники оновлюються при переході між кроками.
   const { data: counts } = useAsync(async () => ({ r: (await listReceipts(id)).length, w: (await listWaybills(id)).length }), [id, pathname])
@@ -48,7 +51,9 @@ export default function PeriodLayout() {
           </NavLink>
         ))}
       </nav>
-      <Outlet context={{ period: data, refreshCarry, refreshPeriod }} />
+      <RefsScope value={refsForPeriod(refs, data.report_year, data.report_month)}>
+        <Outlet context={{ period: data, refreshCarry, refreshPeriod }} />
+      </RefsScope>
     </div>
   )
 }
