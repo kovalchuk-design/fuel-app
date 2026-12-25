@@ -42,7 +42,8 @@ function computed(inp: ReportInput) {
       odometerStart: w.odometer_start, odometerEnd: w.odometer_end,
     })),
   )
-  const receipts = inp.receipts.map((r) => ({ fuelTypeId: r.fuel_type_id, liters: r.liters }))
+  const lubricants = new Set(inp.fuels.filter((f) => f.kind === 'lubricant').map((f) => f.id))
+  const receipts = inp.receipts.filter((r) => !lubricants.has(r.fuel_type_id)).map((r) => ({ fuelTypeId: r.fuel_type_id, liters: r.liters }))
   return { rows, receipts, totals: aggregateByFuel(rows, receipts) }
 }
 

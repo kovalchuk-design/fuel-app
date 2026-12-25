@@ -37,11 +37,11 @@ test('новий вид пального: додається з першим о�
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(calls).toEqual([{ p_name: 'А-98', p_category: 'petrol', p_period_id: 'nov', p_liters: 200, p_kg: null, p_doc_ref: null }])
   await expect(page.getByRole('cell', { name: 'А-98' })).toBeVisible()
-  await expect(page.getByLabel('Вид пального').locator('option', { hasText: 'А-98' })).toHaveCount(1)
+  await expect(page.getByLabel('Пальне або мастило').locator('option', { hasText: 'А-98' })).toHaveCount(1)
 
   // У ранішому звіті нового виду немає.
   await page.goto('/#/period/sep/receipts')
   await expect(page.getByText('жовтень', { exact: false }).first()).toBeVisible()
-  await expect(page.getByLabel('Вид пального').locator('option', { hasText: 'А-80 ДЗ' })).toHaveCount(1)
-  await expect(page.getByLabel('Вид пального').locator('option', { hasText: 'А-98' })).toHaveCount(0)
+  await expect(page.getByLabel('Пальне або мастило').locator('option', { hasText: 'А-80 ДЗ' })).toHaveCount(1)
+  await expect(page.getByLabel('Пальне або мастило').locator('option', { hasText: 'А-98' })).toHaveCount(0)
 })

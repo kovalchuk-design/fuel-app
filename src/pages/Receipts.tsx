@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router'
+import { useParams } from 'react-router'
 import { useRefs } from '../auth/Refs.tsx'
 import NewFuelModal from '../components/NewFuelModal.tsx'
+import NewMaterialModal from '../components/NewMaterialModal.tsx'
 import { Button, Card, DeleteX, Empty, EditBtn, ErrorText, Field, fmt, inputCls, Modal, num, Scroll, tbl, td, th, thR } from '../components/ui.tsx'
 import { usePeriodClosed, usePeriodCtx } from '../hooks/usePeriodClosed.ts'
 import { useAsync } from '../hooks/useAsync.ts'
@@ -11,7 +12,7 @@ export default function Receipts() {
   const { id = '' } = useParams()
   const { fuels, reload: reloadRefs } = useRefs()
   const period = usePeriodCtx()?.period
-  const [newFuel, setNewFuel] = useState(false)
+  const [adding, setAdding] = useState<'fuel' | 'material' | null>(null)
   const closed = usePeriodClosed()
   const { data, error, reload } = useAsync(() => listReceipts(id), [id])
   const [fuel, setFuel] = useState('')
@@ -21,7 +22,12 @@ export default function Receipts() {
   const [err, setErr] = useState<string | null>(null)
   const [editId, setEditId] = useState<string | null>(null)
   const name = (fid: string) => fuels.find((f) => f.id === fid)?.name ?? fid
-  const totalL = (data ?? []).reduce((a, r) => a + r.liters, 0)
+  const isMaterial = (fid: string) => fuels.find((f) => f.id === fid)?.kind === 'lubricant'
+  const totals = [
+    { label: 'Разом пальне', rows: (data ?? []).filter((r) => !isMaterial(r.fuel_type_id)) },
+    { label: 'Разом мастила й рідини', rows: (data ?? []).filter((r) => isMaterial(r.fuel_type_id)) },
+  ].filter((t) => t.rows.length > 0)
+  const options = (kind: 'fuel' | 'lubricant') => fuels.filter((f) => f.kind === kind).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)
 
   function openEdit(r: ReceiptRow) {
     setErr(null); setEditId(r.id)
@@ -42,17 +48,18 @@ export default function Receipts() {
   /** Одна й та сама форма: праворуч для додавання, у вікні для редагування. */
   const form = (
     <form onSubmit={add} className="flex flex-col gap-3.5">
-      <label className="flex flex-col gap-1 text-sm font-semibold">Вид пального
+      <label className="flex flex-col gap-1 text-sm font-semibold">Пальне або мастило
         <select required className={`${inputCls} font-normal`} value={fuel} onChange={(e) => setFuel(e.target.value)}>
           <option value="">Оберіть</option>
-          {fuels.filter((f) => f.kind === 'fuel').map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+          <optgroup label="Пальне">{options('fuel')}</optgroup>
+          <optgroup label="Мастила й рідини">{options('lubricant')}</optgroup>
         </select>
       </label>
       {!editId && (
-        <button type="button" onClick={() => setNewFuel(true)} className="-mt-2 self-start text-sm font-semibold text-accent hover:underline">+ Новий вид пального</button>
-      )}
-      {!editId && (
-        <p className="-mt-2 text-xs text-muted">Мастила й рідини додаються на кроці <Link to="../materials" className="font-semibold text-accent underline">«Мастила й рідини»</Link>.</p>
+        <div className="-mt-2 flex flex-col items-start gap-1">
+          <button type="button" onClick={() => setAdding('fuel')} className="text-sm font-semibold text-accent hover:underline">+ Новий вид пального</button>
+          <button type="button" onClick={() => setAdding('material')} className="text-sm font-semibold text-accent hover:underline">+ Нове мастило чи рідина</button>
+        </div>
       )}
       <Field label="Літри" type="number" step="0.01" min="0" required value={liters} onChange={(e) => setLiters(e.target.value)} />
       <Field label="кг" hint="Лише для відображення в Донесенні" type="number" step="0.01" min="0" value={kg} onChange={(e) => setKg(e.target.value)} />
@@ -75,7 +82,7 @@ export default function Receipts() {
         {data?.length === 0 ? <Empty>Надходжень ще немає. Додайте перше справа.</Empty> : (
           <Scroll>
             <table className={tbl}>
-              <thead><tr><th className={th}>Пальне</th><th className={thR}>Літри</th><th className={thR}>кг</th><th className={th}>Документ</th><th className={th} /></tr></thead>
+              <thead><tr><th className={th}>Назва</th><th className={thR}>Літри</th><th className={thR}>кг</th><th className={th}>Документ</th><th className={th} /></tr></thead>
               <tbody>
                 {data?.map((r) => (
                   <tr key={r.id} className="group border-t border-line hover:bg-stripe">
@@ -87,7 +94,9 @@ export default function Receipts() {
                   </tr>
                 ))}
               </tbody>
-              <tfoot><tr className="border-t-2 border-ink"><td className={`${td} font-bold`}>Разом</td><td className={`${num} font-bold`}>{fmt(totalL)}</td><td colSpan={3} /></tr></tfoot>
+              <tfoot>{totals.map((t) => (
+                <tr key={t.label} className="border-t-2 border-ink"><td className={`${td} font-bold`}>{t.label}</td><td className={`${num} font-bold`}>{fmt(t.rows.reduce((a, r) => a + r.liters, 0))}</td><td colSpan={3} /></tr>
+              ))}</tfoot>
             </table>
           </Scroll>
         )}
@@ -95,8 +104,11 @@ export default function Receipts() {
       {!editId && <Card title="Додати надходження">{form}</Card>}
     </div>
     {editId && <Modal title="Редагувати надходження" onClose={closeEdit}>{form}</Modal>}
-    {newFuel && period && (
-      <NewFuelModal period={period} onClose={() => setNewFuel(false)} onAdded={async () => { await reloadRefs(); await reload(); setNewFuel(false) }} />
+    {adding === 'fuel' && period && (
+      <NewFuelModal period={period} onClose={() => setAdding(null)} onAdded={async () => { await reloadRefs(); await reload(); setAdding(null) }} />
+    )}
+    {adding === 'material' && period && (
+      <NewMaterialModal period={period} onClose={() => setAdding(null)} onAdded={async () => { await reloadRefs(); await reload(); setAdding(null) }} />
     )}
     </fieldset>
   )
