@@ -37,6 +37,8 @@ const KG_OPEN: Record<string, number> = { [A80DZ]: 118, [A80]: 22, [A92]: 4, [A9
 /** Витрата в кг за період (вводиться вручну): по шляхових листах / по агрегатах. */
 const KG_USED: Record<string, [number | null, number | null]> = { [A80DZ]: [246, null], [A95]: [98, null], [DPL5]: [610, null], [DPL0]: [351, 99] }
 
+const MATERIALS: [string, number, number][] = [['Олива РЖ', 5, 4.5], ['ГТЖ-22М', 7.5, 7.5], ['Антифриз М-40', 0, 0], ['Тосол А-40', 0, 0], ['М10Г2К', 0, 0], ['М6з10В', 0, 0]]
+
 export function octoberFixture(): ReportInput {
   const vid = (s: number) => `v${s}`
   const vehicles = VEHICLES.map(([seq, name, vehicle_type, military_number, is_generator]) => ({ id: vid(seq), seq, name, vehicle_type, military_number, unit: 'ВМЗ', is_generator, fuel_class: (seq <= 5 ? 'petrol' : 'diesel') as 'petrol' | 'diesel',
@@ -55,7 +57,9 @@ export function octoberFixture(): ReportInput {
   }))
   return {
     period: { id: 'p', date_from: '2026-09-25', date_to: '2026-10-25', label: 'жовтень', report_year: 2026, report_month: 10, status: 'draft' },
-    vehicles, fuels, vehicleFuels, balances, receipts, waybills,
+    vehicles, vehicleFuels, balances, receipts, waybills,
+    fuels: [...fuels, ...MATERIALS.map(([name], i) => ({ id: name, name, kind: 'lubricant' as const, category: 'lubricant' as const, sort: 20 + i }))],
+    materials: MATERIALS.map(([name, l, kg]) => ({ fuelTypeId: name, openL: l, openKg: kg, receivedL: 0, receivedKg: null, usedL: 0, usedKg: null, closeL: l, closeKg: kg })),
     fuelKg: Object.entries(KG_OPEN).map(([f, kg]) => ({ period_id: 'p', fuel_type_id: f, kg_open: kg, kg_used_waybills: KG_USED[f]?.[0] ?? null, kg_used_aggregates: KG_USED[f]?.[1] ?? null })),
     periodVehicles: Object.entries(ODO).map(([s, [open]]) => ({ period_id: 'p', vehicle_id: vid(Number(s)), odometer_open: open })),
     settings: {

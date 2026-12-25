@@ -1,4 +1,4 @@
-import { aggregateByFuel, buildVehicleFuelRows, fuelKgClosing, fuelKgUsed, round2, vehicleOdometers, type VehicleFuelRow } from '../calc/index.ts'
+import { aggregateByFuel, buildVehicleFuelRows, fuelKgClosing, fuelKgUsed, round2, vehicleOdometers, type MaterialRow, type VehicleFuelRow } from '../calc/index.ts'
 import type { BalanceRow, FuelType, Period, PeriodFuelKg, PeriodVehicle, ReceiptRow, Vehicle, VehicleFuel, WaybillRow } from '../db.ts'
 import { controlNumberText } from '../words.ts'
 import { cell, withNumbers, type DCell, type DocModel, type Signature } from './model.ts'
@@ -20,6 +20,8 @@ export interface ReportInput {
   fuelKg: PeriodFuelKg[]
   receipts: ReceiptRow[]
   waybills: WaybillRow[]
+  /** Мастила й рідини за цей звіт (друга сторінка Донесення). */
+  materials: MaterialRow[]
   settings: DocSettings
 }
 
@@ -224,15 +226,10 @@ export function buildVidomist(inp: ReportInput): DocModel {
   return model
 }
 
-/** Позиції, що не змінюються з місяця в місяць (друга сторінка Донесення): масла й рідини, л / кг. */
-export const STATIC_MATERIALS = [
-  { name: 'Олива РЖ', liters: 5, kg: 4.5 },
-  { name: 'ГТЖ-22М', liters: 7.5, kg: 7.5 },
-  { name: 'Антифриз М - 40', liters: 0, kg: 0 },
-  { name: 'Тосол А - 40', liters: 0, kg: 0 },
-  { name: 'М10Г2К', liters: 0, kg: 0 },
-  { name: 'М6з 10В', liters: 0, kg: 0 },
-] as const
+/** Назви мастил і рідин так, як у вихідній формі; решта друкується як у довіднику. */
+const MATERIAL_NAMES: Record<string, string> = {
+  'Антифриз М-40': 'Антифриз М - 40', 'Тосол А-40': 'Тосол А - 40', 'Масло М10Г2К': 'М10Г2К', 'М6з10В': 'М6з 10В', 'Масло М6з10В': 'М6з 10В',
+}
 
 /** Порядок пального в Донесенні (як у формі): спершу А-80 ДЗ, потім А-80, бензини, дизель. */
 const DON_ORDER = ['А-80 ДЗ', 'А-80', 'А-80 Євро 4 Е0', 'А-92 Євро 5 Е0', 'А-95 Євро 5 Е0', 'А-95 Євро 5 Е10', 'ДП-З Євро 5 В5', 'ДП-Л Євро 5 В5', 'ДП-Л Євро 5 В0', 'ДП-Л Євро 5 В0 (ДТ.Е К5 сорт Е)', 'ДП-Артика Євро 5 В0']
@@ -245,7 +242,7 @@ const fix2 = (v: number) => round2(v).toFixed(2).replace('.', ',')
 
 /**
  * Донесення про наявність та проходження матеріальних засобів (Додаток 17): 24 колонки за вихідною формою.
- * Сторінка 1: пальне (по два рядки: л і кг), сторінка 2: масла й рідини (сталі позиції), «Контрольне число» в кінці таблиці.
+ * Сторінка 1: пальне (по два рядки: л і кг), сторінка 2: мастила й рідини, «Контрольне число» в кінці таблиці.
  */
 export function buildDonesennya(inp: ReportInput): DocModel {
   const { rows, totals } = computed(inp)
@@ -286,14 +283,18 @@ export function buildDonesennya(inp: ReportInput): DocModel {
       ...row(dec(kgIn.open), plain(recKg), dec(recKg), plain(kgIn.usedWaybills), dec(kgIn.usedAggregates), dec(kgUsed), dec(kgClose))])
   }
 
-  // Сторінка 2: сталі позиції (масла, рідини), цифри не змінюються.
-  STATIC_MATERIALS.forEach((m, i) => {
+  // Сторінка 2: мастила й рідини. Друкуються всі позиції звіту, також із нулями.
+  inp.materials.forEach((m, i) => {
     const n = list.length + 1 + i
-    const mat = (v: number) => [cell(''), cell(fix2(v)), cell(''), cell(''), cell(''), cell('0,0'), cell(''), cell(''), cell(''), cell(''), cell(''), cell('0,0'), cell(''), cell(fix2(v)), ...blank(6)]
-    body.push([cell(n, { rowSpan: 2 }), cell(m.name, { rowSpan: 2, align: 'left' }), cell('', { rowSpan: 2 }), cell('л'), ...mat(m.liters)])
-    body.push([cell('кг'), ...mat(m.kg)])
+    const full = fname(inp, m.fuelTypeId)
+    const mat = (open: number | null, received: number | null, used: number | null, close: number | null) => [
+      cell(''), cell(open == null ? '' : fix2(open)), cell(received ? plain(received) : ''), cell(''), cell(''), cell(received ? dec(received) : '0,0'), cell(''),
+      cell(used ? plain(used) : ''), cell(''), cell(''), cell(''), cell(used ? dec(used) : '0,0'), cell(''), cell(close == null ? '' : fix2(close)), ...blank(6),
+    ]
+    body.push([cell(n, { rowSpan: 2 }), cell(MATERIAL_NAMES[full] ?? full, { rowSpan: 2, align: 'left' }), cell('', { rowSpan: 2 }), cell('л'), ...mat(m.openL, m.receivedL, m.usedL, m.closeL)])
+    body.push([cell('кг'), ...mat(m.openKg, m.receivedKg, m.usedKg, m.closeKg)])
   })
-  const totalNo = list.length + STATIC_MATERIALS.length
+  const totalNo = list.length + inp.materials.length
   body.push([cell('Контрольне число', { colSpan: 2, align: 'left' }), cell(controlNumberText(totalNo), { colSpan: 22, align: 'left' })])
 
   const s = inp.settings.signatories

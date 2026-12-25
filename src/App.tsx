@@ -3,6 +3,7 @@ import { useAuth } from './auth/AuthContext.tsx'
 import { RefsProvider } from './auth/Refs.tsx'
 import Balances from './pages/Balances.tsx'
 import Login from './pages/Login.tsx'
+import Materials from './pages/Materials.tsx'
 import PeriodLayout from './pages/PeriodLayout.tsx'
 import Periods from './pages/Periods.tsx'
 import Receipts from './pages/Receipts.tsx'
@@ -31,6 +32,7 @@ export default function App() {
               <Route path="balances" element={<Balances />} />
               <Route path="receipts" element={<Receipts />} />
               <Route path="waybills" element={<Waybills />} />
+              <Route path="materials" element={<Materials />} />
               <Route path="reconcile" element={<Reconcile />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />

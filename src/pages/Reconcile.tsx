@@ -6,8 +6,8 @@ import FuelKgCard from '../components/FuelKgCard.tsx'
 import { Button, Card, ConfirmDialog, ErrorText, fmt, num, Scroll, tbl, td, th, thR } from '../components/ui.tsx'
 import { useAsync } from '../hooks/useAsync.ts'
 import { usePeriodCtx } from '../hooks/usePeriodClosed.ts'
-import { aggregateByFuel, buildVehicleFuelRows, reconcileReceipts, validatePeriod, vehicleOdometers } from '../lib/calc/index.ts'
-import { getPeriod, getSettings, listBalances, listFuelKg, listPeriodVehicles, listReceipts, listWaybills, loadCarryCheck, setPeriodStatus } from '../lib/db.ts'
+import { aggregateByFuel, buildVehicleFuelRows, materialRows, materialShortages, reconcileReceipts, validatePeriod, vehicleOdometers } from '../lib/calc/index.ts'
+import { getPeriod, getSettings, listBalances, listFuelKg, listMaterialMoves, listPeriods, listPeriodVehicles, listReceipts, listWaybills, loadCarryCheck, setPeriodStatus } from '../lib/db.ts'
 
 export default function Reconcile() {
   const { id = '' } = useParams()
@@ -16,8 +16,8 @@ export default function Reconcile() {
   const [confirm, setConfirm] = useState<'close' | 'open' | null>(null)
   const [stErr, setStErr] = useState<string | null>(null)
   const { data, error, reload } = useAsync(async () => {
-    const [bal, rec, wb, period, settings, pv, fuelKg, carry] = await Promise.all([listBalances(id), listReceipts(id), listWaybills(id), getPeriod(id), getSettings(), listPeriodVehicles(id), listFuelKg(id), loadCarryCheck(id)])
-    return { bal, rec, wb, period, settings, pv, fuelKg, carry }
+    const [bal, rec, wb, period, settings, pv, fuelKg, carry, periods, moves] = await Promise.all([listBalances(id), listReceipts(id), listWaybills(id), getPeriod(id), getSettings(), listPeriodVehicles(id), listFuelKg(id), loadCarryCheck(id), listPeriods(), listMaterialMoves()])
+    return { bal, rec, wb, period, settings, pv, fuelKg, carry, periods, moves }
   }, [id])
   if (error) return <ErrorText>{error}</ErrorText>
   if (!data) return <p className="text-muted">Завантаження…</p>
@@ -31,7 +31,11 @@ export default function Reconcile() {
   const odo = vehicleOdometers(new Map(data.pv.map((x) => [x.vehicle_id, x.odometer_open])), waybills)
   const totals = aggregateByFuel(rows, receipts)
   const recon = reconcileReceipts(rows, receipts).filter((r) => r.supplier !== 0 || r.distributed !== 0)
-  const issues = validatePeriod(rows, receipts, waybills)
+  const materials = materialRows(fuels, data.periods, data.moves, id)
+  const issues = [
+    ...validatePeriod(rows, receipts, waybills),
+    ...materialShortages(materials).map((m) => ({ vehicleId: undefined, fuelTypeId: m.fuelTypeId, message: 'витрачено більше, ніж є (крок «Мастила й рідини»)' })),
+  ]
   const fname = (f: string) => fuels.find((x) => x.id === f)?.name ?? f
   const vname = (v: string) => vehicles.find((x) => x.id === v)?.name ?? v
   const empty = rows.length === 0 && receipts.length === 0
@@ -84,7 +88,7 @@ export default function Reconcile() {
 
       <DocumentsPanel
         blocked={issues.length > 0 || rows.length === 0}
-        input={{ period: data.period, vehicles, fuels, vehicleFuels, balances: data.bal, periodVehicles: data.pv, fuelKg: data.fuelKg, receipts: data.rec, waybills: data.wb, settings: data.settings }}
+        input={{ period: data.period, vehicles, fuels, vehicleFuels, balances: data.bal, periodVehicles: data.pv, fuelKg: data.fuelKg, receipts: data.rec, waybills: data.wb, materials, settings: data.settings }}
       />
 
       <Card title="Закриття місяця">

@@ -21,6 +21,7 @@ export default function PeriodLayout() {
     ['balances', 'Залишки на початок', null],
     ['receipts', 'Надходження', counts?.r ?? null],
     ['waybills', 'Шляхові листи', counts?.w ?? null],
+    ['materials', 'Мастила й рідини', null],
     ['reconcile', 'Звірка і документи', null],
   ]
   return (
