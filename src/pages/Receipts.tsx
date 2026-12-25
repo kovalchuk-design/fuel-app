@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { useRefs } from '../auth/Refs.tsx'
 import NewFuelModal from '../components/NewFuelModal.tsx'
 import { Button, Card, DeleteX, Empty, EditBtn, ErrorText, Field, fmt, inputCls, Modal, num, Scroll, tbl, td, th, thR } from '../components/ui.tsx'
@@ -50,6 +50,9 @@ export default function Receipts() {
       </label>
       {!editId && (
         <button type="button" onClick={() => setNewFuel(true)} className="-mt-2 self-start text-sm font-semibold text-accent hover:underline">+ Новий вид пального</button>
+      )}
+      {!editId && (
+        <p className="-mt-2 text-xs text-muted">Мастила й рідини додаються на кроці <Link to="../materials" className="font-semibold text-accent underline">«Мастила й рідини»</Link>.</p>
       )}
       <Field label="Літри" type="number" step="0.01" min="0" required value={liters} onChange={(e) => setLiters(e.target.value)} />
       <Field label="кг" hint="Лише для відображення в Донесенні" type="number" step="0.01" min="0" value={kg} onChange={(e) => setKg(e.target.value)} />
