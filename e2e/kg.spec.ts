@@ -26,6 +26,7 @@ test('кг витрати: введення по листах, кінець ра
     kgRow = { ...kgRow, ...(body as object) }
     return r.fulfill({ json: [kgRow] })
   })
+  await page.route('**/rest/v1/period_materials*', (r) => r.fulfill({ json: [] }))
   await page.goto('/#/')
   await page.getByLabel('Пошта').fill('t@example.com'); await page.getByLabel('Пароль').fill('x')
   await page.getByRole('button', { name: 'Увійти' }).click()

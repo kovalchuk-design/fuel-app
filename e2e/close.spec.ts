@@ -21,6 +21,7 @@ test('закриття місяця: звіт стає лише для чита�
   await page.route('**/rest/v1/period_vehicles*', (r) => r.fulfill({ json: [] }))
   await page.route('**/rest/v1/period_fuel_kg*', (r) => r.fulfill({ json: [] }))
   await page.route('**/rest/v1/document_settings*', (r) => r.fulfill({ json: { unit_code: 'А1446', supplier_unit_code: 'А4240', explanation: '', signatories: {} } }))
+  await page.route('**/rest/v1/period_materials*', (r) => r.fulfill({ json: [] }))
   await page.goto('/#/')
   await page.getByLabel('Пошта').fill('t@example.com'); await page.getByLabel('Пароль').fill('x')
   await page.getByRole('button', { name: 'Увійти' }).click()
