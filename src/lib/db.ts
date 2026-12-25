@@ -37,6 +37,10 @@ export const addFuelType = async (p: { periodId: string; name: string; category:
     p_name: p.name, p_category: p.category, p_period_id: p.periodId, p_liters: p.liters, p_kg: p.kg, p_doc_ref: p.docRef,
   }))
 
+/** Надходження мастил і рідин за всі звіти (залишки рахуються з початку). */
+export const listReceiptsOf = async (fuelTypeIds: string[]) =>
+  unwrap<ReceiptRow[]>(await supabase.from('supplier_receipts').select('*').in('fuel_type_id', fuelTypeIds))
+
 export const listMaterialMoves = async () =>
   unwrap<MaterialMove[]>(await supabase.from('period_materials').select('*'))
 
@@ -44,8 +48,8 @@ export const listMaterialMoves = async () =>
 export const saveMaterialMove = async (row: Partial<MaterialMove> & { period_id: string; fuel_type_id: string }) =>
   unwrap(await supabase.from('period_materials').upsert(row).select())
 
-export const addMaterial = async (p: { periodId: string; name: string; liters: number; kg: number | null }) =>
-  unwrap<string>(await supabase.rpc('add_material', { p_name: p.name, p_period_id: p.periodId, p_liters: p.liters, p_kg: p.kg }))
+export const addMaterial = async (p: { periodId: string; name: string; liters: number; kg: number | null; docRef: string | null }) =>
+  unwrap<string>(await supabase.rpc('add_material', { p_name: p.name, p_period_id: p.periodId, p_liters: p.liters, p_kg: p.kg, p_doc_ref: p.docRef }))
 
 export const listPeriods = async () =>
   unwrap<Period[]>(await supabase.from('periods').select('*').order('report_year', { ascending: false }).order('report_month', { ascending: false }))

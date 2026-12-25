@@ -35,7 +35,7 @@ export default function PeriodLayout() {
           <strong className="text-accent">Місяць закрито.</strong> Дані лише для перегляду; документи можна завантажувати. Щоб змінити, відкрийте звіт знову на кроці «Звірка і документи».
         </div>
       )}
-      <nav aria-label="Кроки періоду" className="flex gap-1 overflow-x-auto border-b border-line pb-px">
+      <nav aria-label="Кроки періоду" className="flex flex-wrap gap-x-1 border-b border-line pb-px">
         {steps.map(([to, label, count], i) => (
           <NavLink key={to} to={to} className={({ isActive }) =>
             `-mb-px flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-semibold transition-colors ${isActive ? 'border-accent text-ink' : 'border-transparent text-muted hover:text-ink'}`}>
