@@ -59,7 +59,7 @@ export function octoberFixture(): ReportInput {
     period: { id: 'p', date_from: '2026-09-25', date_to: '2026-10-25', label: 'жовтень', report_year: 2026, report_month: 10, status: 'draft' },
     vehicles, vehicleFuels, balances, receipts, waybills,
     fuels: [...fuels, ...MATERIALS.map(([name], i) => ({ id: name, name, kind: 'lubricant' as const, category: 'lubricant' as const, sort: 20 + i }))],
-    materials: MATERIALS.map(([name, l, kg]) => ({ fuelTypeId: name, openL: l, openKg: kg, receivedL: 0, receivedKg: null, usedL: 0, usedKg: null, closeL: l, closeKg: kg })),
+    materials: MATERIALS.map(([name, l, kg]) => ({ fuelTypeId: name, openL: l, openKg: kg, receivedL: 0, receivedKg: null, usedL: 0, usedKg: null, waybillL: 0, otherL: 0, issuedL: 0, closeL: l, closeKg: kg })),
     fuelKg: Object.entries(KG_OPEN).map(([f, kg]) => ({ period_id: 'p', fuel_type_id: f, kg_open: kg, kg_used_waybills: KG_USED[f]?.[0] ?? null, kg_used_aggregates: KG_USED[f]?.[1] ?? null })),
     periodVehicles: Object.entries(ODO).map(([s, [open]]) => ({ period_id: 'p', vehicle_id: vid(Number(s)), odometer_open: open })),
     settings: {
