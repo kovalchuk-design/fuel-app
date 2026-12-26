@@ -41,6 +41,9 @@ export const addFuelType = async (p: { periodId: string; name: string; category:
 export const listReceiptsOf = async (fuelTypeIds: string[]) =>
   unwrap<ReceiptRow[]>(await supabase.from('supplier_receipts').select('*').in('fuel_type_id', fuelTypeIds))
 
+export const listWaybillsOf = async (fuelTypeIds: string[]) =>
+  unwrap<WaybillRow[]>(await supabase.from('waybills').select('*').in('fuel_type_id', fuelTypeIds))
+
 export const listMaterialMoves = async () =>
   unwrap<MaterialMove[]>(await supabase.from('period_materials').select('*'))
 

@@ -47,8 +47,8 @@ test('мастила: нова позиція додається в надход
 
   await page.getByRole('link', { name: /Мастила й рідини/ }).click()
   await expect(page.getByRole('row', { name: /Літол-24/ }).getByRole('cell', { name: '10', exact: true }).first()).toBeVisible()
-  await page.getByLabel('Олива РЖ: витрачено, л').fill('2')
-  await page.getByLabel('Олива РЖ: витрачено, л').blur()
+  await page.getByLabel('Олива РЖ: витрачено без листів, л').fill('2')
+  await page.getByLabel('Олива РЖ: витрачено без листів, л').blur()
   await expect(page.getByRole('row', { name: /Олива РЖ/ }).getByRole('cell', { name: '3', exact: true })).toBeVisible()
   expect(calls).toEqual([
     { p_name: 'Літол-24', p_period_id: 'nov', p_liters: 10, p_kg: 9, p_doc_ref: null },

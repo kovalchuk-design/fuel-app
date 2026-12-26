@@ -6,8 +6,8 @@ import FuelKgCard from '../components/FuelKgCard.tsx'
 import { Button, Card, ConfirmDialog, ErrorText, fmt, num, Scroll, tbl, td, th, thR } from '../components/ui.tsx'
 import { useAsync } from '../hooks/useAsync.ts'
 import { usePeriodCtx } from '../hooks/usePeriodClosed.ts'
-import { aggregateByFuel, buildVehicleFuelRows, materialRows, materialShortages, reconcileReceipts, validatePeriod, vehicleOdometers } from '../lib/calc/index.ts'
-import { getPeriod, getSettings, listBalances, listFuelKg, listMaterialMoves, listPeriods, listPeriodVehicles, listReceipts, listReceiptsOf, listWaybills, loadCarryCheck, setPeriodStatus } from '../lib/db.ts'
+import { aggregateByFuel, buildVehicleFuelRows, materialRows, materialShortages, receiptsForBalance, reconcileReceipts, validatePeriod, vehicleOdometers } from '../lib/calc/index.ts'
+import { getPeriod, getSettings, listBalances, listFuelKg, listMaterialMoves, listPeriods, listPeriodVehicles, listReceipts, listReceiptsOf, listWaybills, listWaybillsOf, loadCarryCheck, setPeriodStatus } from '../lib/db.ts'
 
 export default function Reconcile() {
   const { id = '' } = useParams()
@@ -16,8 +16,8 @@ export default function Reconcile() {
   const [confirm, setConfirm] = useState<'close' | 'open' | null>(null)
   const [stErr, setStErr] = useState<string | null>(null)
   const { data, error, reload } = useAsync(async () => {
-    const [bal, rec, wb, period, settings, pv, fuelKg, carry, periods, moves, materialReceipts] = await Promise.all([listBalances(id), listReceipts(id), listWaybills(id), getPeriod(id), getSettings(), listPeriodVehicles(id), listFuelKg(id), loadCarryCheck(id), listPeriods(), listMaterialMoves(), listReceiptsOf(fuels.filter((f) => f.kind === 'lubricant').map((f) => f.id))])
-    return { bal, rec, wb, period, settings, pv, fuelKg, carry, periods, moves, materialReceipts }
+    const [bal, rec, wb, period, settings, pv, fuelKg, carry, periods, moves, materialReceipts, materialWaybills] = await Promise.all([listBalances(id), listReceipts(id), listWaybills(id), getPeriod(id), getSettings(), listPeriodVehicles(id), listFuelKg(id), loadCarryCheck(id), listPeriods(), listMaterialMoves(), listReceiptsOf(fuels.filter((f) => f.kind === 'lubricant').map((f) => f.id)), listWaybillsOf(fuels.filter((f) => f.kind === 'lubricant').map((f) => f.id))])
+    return { bal, rec, wb, period, settings, pv, fuelKg, carry, periods, moves, materialReceipts, materialWaybills }
   }, [id])
   if (error) return <ErrorText>{error}</ErrorText>
   if (!data) return <p className="text-muted">Завантаження…</p>
@@ -26,17 +26,16 @@ export default function Reconcile() {
     vehicleId: w.vehicle_id, fuelTypeId: w.fuel_type_id, litersUsed: w.liters_used, litersReceived: w.liters_received,
     odometerStart: w.odometer_start, odometerEnd: w.odometer_end,
   }))
-  // Звірка пального: надходження мастил у ній не беруть участі.
-  const fuelRec = data.rec.filter((r) => fuels.find((f) => f.id === r.fuel_type_id)?.kind !== 'lubricant')
-  const receipts = fuelRec.map((r) => ({ fuelTypeId: r.fuel_type_id, liters: r.liters }))
   const rows = buildVehicleFuelRows(data.bal.map((b) => ({ vehicleId: b.vehicle_id, fuelTypeId: b.fuel_type_id, opening: b.opening })), waybills)
+  const materialIds = new Set(fuels.filter((f) => f.kind === 'lubricant').map((f) => f.id))
+  const receipts = receiptsForBalance(materialIds, rows, data.rec.map((r) => ({ fuelTypeId: r.fuel_type_id, liters: r.liters })))
   const odo = vehicleOdometers(new Map(data.pv.map((x) => [x.vehicle_id, x.odometer_open])), waybills)
-  const totals = aggregateByFuel(rows, receipts)
-  const recon = reconcileReceipts(rows, receipts).filter((r) => r.supplier !== 0 || r.distributed !== 0)
-  const materials = materialRows(fuels, data.periods, data.moves, data.materialReceipts, id)
+  const totals = aggregateByFuel(rows, receipts).filter((t) => !materialIds.has(t.fuelTypeId))
+  const recon = reconcileReceipts(rows, receipts).filter((r) => !materialIds.has(r.fuelTypeId) && (r.supplier !== 0 || r.distributed !== 0))
+  const materials = materialRows(fuels, data.periods, data.moves, data.materialReceipts, data.materialWaybills, id)
   const issues = [
     ...validatePeriod(rows, receipts, waybills),
-    ...materialShortages(materials).map((m) => ({ vehicleId: undefined, fuelTypeId: m.fuelTypeId, message: 'витрачено більше, ніж є (крок «Мастила й рідини»)' })),
+    ...materialShortages(materials).map((m) => ({ vehicleId: undefined, fuelTypeId: m.fuelTypeId, message: 'витрачено або видано більше, ніж є (крок «Мастила й рідини»)' })),
   ]
   const fname = (f: string) => fuels.find((x) => x.id === f)?.name ?? f
   const vname = (v: string) => vehicles.find((x) => x.id === v)?.name ?? v

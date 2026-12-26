@@ -1,4 +1,4 @@
-import { aggregateByFuel, buildVehicleFuelRows, fuelKgClosing, fuelKgUsed, round2, vehicleOdometers, type MaterialRow, type VehicleFuelRow } from '../calc/index.ts'
+import { aggregateByFuel, buildVehicleFuelRows, fuelKgClosing, fuelKgUsed, round2, vehicleOdometers, receiptsForBalance, type MaterialRow, type VehicleFuelRow } from '../calc/index.ts'
 import type { BalanceRow, FuelType, Period, PeriodFuelKg, PeriodVehicle, ReceiptRow, Vehicle, VehicleFuel, WaybillRow } from '../db.ts'
 import { controlNumberText } from '../words.ts'
 import { cell, withNumbers, type DCell, type DocModel, type Signature } from './model.ts'
@@ -43,7 +43,7 @@ function computed(inp: ReportInput) {
     })),
   )
   const lubricants = new Set(inp.fuels.filter((f) => f.kind === 'lubricant').map((f) => f.id))
-  const receipts = inp.receipts.filter((r) => !lubricants.has(r.fuel_type_id)).map((r) => ({ fuelTypeId: r.fuel_type_id, liters: r.liters }))
+  const receipts = receiptsForBalance(lubricants, rows, inp.receipts.map((r) => ({ fuelTypeId: r.fuel_type_id, liters: r.liters })))
   return { rows, receipts, totals: aggregateByFuel(rows, receipts) }
 }
 
