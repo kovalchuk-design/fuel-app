@@ -28,6 +28,9 @@ export default function Waybills() {
 
   const vehicle = vehicles.find((v) => v.id === vehicleId)
   const allowed = vehicleFuels.filter((vf) => vf.vehicle_id === vehicleId).map((vf) => fuels.find((f) => f.id === vf.fuel_type_id)!)
+    .filter((f) => f.kind === 'fuel')
+  // Мастила й рідини можна вписати будь-якій машині; пальне лише з її довідника.
+  const lubricants = vehicle ? fuels.filter((f) => f.kind === 'lubricant') : []
   const fuelName = (fid: string) => fuels.find((f) => f.id === fid)?.name ?? fid
   const list = (data ?? []).filter((w) => !filterId || w.vehicle_id === filterId)
 
@@ -97,7 +100,7 @@ export default function Waybills() {
             <table className={`${tbl} min-w-[44rem]`}>
               <thead>
                 <tr>
-                  <th className={th}>Техніка</th><th className={th}>Пальне</th><th className={th}>№ листа</th>
+                  <th className={th}>Техніка</th><th className={th}>Пальне / мастило</th><th className={th}>№ листа</th>
                   <th className={thR}>Отримано, л</th><th className={thR}>Використано, л</th><th className={thR}>Спідометр, км</th><th className={`${th} w-20`} />
                 </tr>
               </thead>
@@ -129,10 +132,15 @@ export default function Waybills() {
               </select>
             </label>
             <div className="grid gap-3.5 sm:grid-cols-2">
-              <label className="flex flex-col gap-1 text-sm font-semibold">Вид пального
+              <label className="flex flex-col gap-1 text-sm font-semibold">Пальне або мастило
                 <select required className={`${inputCls} font-normal`} value={fuel} onChange={(e) => setFuel(e.target.value)} disabled={!vehicleId}>
                   <option value="">{vehicleId ? 'Оберіть' : 'Спершу оберіть техніку'}</option>
-                  {allowed.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                  {vehicle && (
+                    <>
+                      <optgroup label="Пальне">{allowed.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</optgroup>
+                      <optgroup label="Мастила й рідини">{lubricants.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}</optgroup>
+                    </>
+                  )}
                 </select>
               </label>
               <Field label="№ шляхового листа" value={numr} onChange={(e) => setNum(e.target.value)} />
