@@ -60,7 +60,12 @@ export default function Balances() {
           </thead>
           <tbody>
             {vehicles.flatMap((v, vi) =>
-              vehicleFuels.filter((vf) => vf.vehicle_id === v.id).map((vf, i) => {
+              [
+                ...vehicleFuels.filter((vf) => vf.vehicle_id === v.id),
+                // Залишок мастила, виданого машині понад її довідник, теж видно й можна виправити.
+                ...fuels.filter((f) => f.kind === 'lubricant' && !vehicleFuels.some((x) => x.vehicle_id === v.id && x.fuel_type_id === f.id)
+                  && (get(v.id, f.id)?.opening || mismatches.has(`${v.id}|${f.id}`))).map((f) => ({ fuel_type_id: f.id })),
+              ].map((vf, i) => {
                 const cur = get(v.id, vf.fuel_type_id)
                 const mm = mismatches.get(`${v.id}|${vf.fuel_type_id}`)
                 return (

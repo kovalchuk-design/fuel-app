@@ -51,7 +51,8 @@ const fOrder = (inp: ReportInput) => new Map(inp.fuels.map((f) => [f.id, f.sort]
 const fname = (inp: ReportInput, id: string) => inp.fuels.find((f) => f.id === id)?.name ?? id
 /**
  * Рядки по одиниця×пальне у порядку документа. Показуються ВСІ дозволені пари машини, також із нулями
- * (потрібні для статистики), у порядку `position`; пара з даними поза довідником теж потрапляє в документ.
+ * (потрібні для статистики), у порядку `position`; пара з даними поза довідником теж потрапляє в документ
+ * (мастило, видане машині понад її довідник, без даних не показується).
  */
 function orderedRows(inp: ReportInput, rows: VehicleFuelRow[]): VehicleFuelRow[] {
   const byPair = new Map(rows.map((r) => [`${r.vehicleId}|${r.fuelTypeId}`, r]))
@@ -61,7 +62,10 @@ function orderedRows(inp: ReportInput, rows: VehicleFuelRow[]): VehicleFuelRow[]
     const pairs = inp.vehicleFuels.filter((vf) => vf.vehicle_id === v.id)
       .sort((a, b) => (a.position - b.position) || (fo.get(a.fuel_type_id)! - fo.get(b.fuel_type_id)!))
       .map((vf) => vf.fuel_type_id)
-    const extra = rows.filter((r) => r.vehicleId === v.id && !pairs.includes(r.fuelTypeId)).map((r) => r.fuelTypeId)
+    const extra = rows
+      .filter((r) => r.vehicleId === v.id && !pairs.includes(r.fuelTypeId) && (r.opening || r.received || r.used || r.closing))
+      .sort((a, b) => fo.get(a.fuelTypeId)! - fo.get(b.fuelTypeId)!)
+      .map((r) => r.fuelTypeId)
     for (const f of [...pairs, ...extra]) {
       out.push(byPair.get(`${v.id}|${f}`) ?? { vehicleId: v.id, fuelTypeId: f, opening: 0, received: 0, used: 0, closing: 0, odometerStart: null, odometerEnd: null, km: null })
     }
